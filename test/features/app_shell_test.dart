@@ -16,11 +16,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 final clockAt = DateTime(2026, 10, 28, 14, 0);
 
-Future<ProviderContainer> pump(WidgetTester tester, {required bool pc, Dataset dataset = Dataset.demo, bool withLogout = false}) async {
+Future<ProviderContainer> pump(WidgetTester tester,
+    {required bool pc, Dataset dataset = Dataset.demo, bool withLogout = false, void Function(InMemoryRepository)? setup}) async {
   tester.view.physicalSize = pc ? const Size(1440, 1000) : const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final repo = InMemoryRepository(dataset: dataset, clock: () => clockAt);
+  setup?.call(repo);
   await tester.pumpWidget(ProviderScope(
     overrides: [
       repoProvider.overrideWith((_) => repo),
@@ -64,6 +66,24 @@ void main() {
     await tester.tap(find.text('박지은 선생님'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(c.read(currentUserProvider), 'park_jieun');
+  });
+
+  testWidgets('사용해 보기 계정: 내 이름이 "1조 선생님", 처음 상태로 버튼은 꺼짐', (tester) async {
+    final c = await pump(tester, pc: false, setup: (repo) {
+      repo.resetLocked = true;
+      repo.overrideStaffName(repo.defaultUser('mobile'), '1조');
+    });
+    final repo = c.read(repoProvider);
+    final before = repo.toSnapshot();
+    await tester.tap(find.byTooltip('프로필'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('1조 선생님'), findsWidgets);
+    expect(find.text('사용해 보기 계정에서는 처음 상태로 돌릴 수 없어요.'), findsOneWidget);
+    await tester.tap(find.text('시연 자료 처음 상태로'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('시연 자료를 처음 상태로 돌릴까요?'), findsNothing);
+    await repo.resetDataset();
+    expect(repo.toSnapshot(), before);
   });
 
   testWidgets('모바일 개발 DB: 머리에 예시 표시, 프로필 메뉴는 개발 DB 비우기', (tester) async {

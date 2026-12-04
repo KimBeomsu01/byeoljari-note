@@ -172,6 +172,7 @@ class InMemoryRepository extends ChangeNotifier {
 
   /// 처음 상태로 다시 채운다. 시연 DB는 오늘 날짜 기준 가상 자료, 개발 DB는 예시만.
   Future<void> resetDataset() async {
+    if (resetLocked) return;
     _seedFresh(now());
     notifyListeners();
     await flushSave();
@@ -313,7 +314,7 @@ class InMemoryRepository extends ChangeNotifier {
 
   List<Class> get classes => _visible(_classes, (c) => c.example)..sort((a, b) => a.order.compareTo(b.order));
   List<Resident> get residents => _visible(_residents, (r) => r.example);
-  List<Staff> get allStaff => _visible(_staff, (s) => s.example);
+  List<Staff> get allStaff => [for (final s in _visible(_staff, (s) => s.example)) _named(s)];
 
   /// 실제 명단 없이 예시 명단만 보이는 중인가.
   bool get rosterIsExample => _residents.every((r) => r.example);
@@ -322,8 +323,25 @@ class InMemoryRepository extends ChangeNotifier {
       residents.where((r) => r.classId == classId).toList()..sort((a, b) => a.order.compareTo(b.order));
   Resident resident(String id) => _residents.firstWhere((r) => r.id == id);
   Class classOf(String id) => _classes.firstWhere((c) => c.id == id);
-  Staff staff(String id) =>
-      _staff.firstWhere((s) => s.id == id, orElse: () => Staff(id: id, name: id == 'system' ? '자동' : '알 수 없음', role: Role.care));
+  Staff staff(String id) => _named(
+      _staff.firstWhere((s) => s.id == id, orElse: () => Staff(id: id, name: id == 'system' ? '자동' : '알 수 없음', role: Role.care)));
+
+  // ── 계정 설정 (서버가 계정마다 알려 줌, 저장하지 않음)
+  /// "자료 처음 상태로"(개발 DB는 "비우기")를 막은 계정인가. 사용해 보기 계정에서 켠다.
+  bool resetLocked = false;
+
+  /// 직원 id → 화면에 보일 이름. 사용해 보기 계정의 모바일 사용자 이름을 "1조"처럼 바꿔 보여 준다.
+  final Map<String, String> _nameOverrides = {};
+
+  void overrideStaffName(String id, String name) {
+    _nameOverrides[id] = name;
+    super.notifyListeners(); // 저장할 자료가 아니다
+  }
+
+  Staff _named(Staff s) {
+    final name = _nameOverrides[s.id];
+    return name == null ? s : Staff(id: s.id, name: name, role: s.role, title: s.title, team: s.team, example: s.example);
+  }
 
   /// 화면별 기본 사용자: mobile · pc · doctor.
   String defaultUser(String screen) => _users[screen] ?? (allStaff.isEmpty ? 'system' : allStaff.first.id);

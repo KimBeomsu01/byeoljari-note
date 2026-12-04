@@ -138,6 +138,8 @@ class _ServerAppState extends State<ServerApp> {
       final repo = InMemoryRepository(dataset: dataset, snapshot: snapshot, store: store);
       // 처음 여는 DB(비어 있음)면 처음 상태를 바로 저장해 둔다.
       if (snapshot == null) await store.save(repo.toSnapshot());
+      repo.resetLocked = store.noReset;
+      if (store.userName != null) repo.overrideStaffName(repo.defaultUser('mobile'), store.userName!);
       store.repo = repo;
       store.onSessionLost = _sessionLost;
       store.startSync();
@@ -457,6 +459,10 @@ class _ServerStore implements SnapshotStore {
   String? login;
   String? dataset;
   bool doctor = false;
+
+  /// 사용해 보기 계정: "자료 처음 상태로"를 막는다 · 모바일 사용자 이름을 바꿔 보여 준다.
+  bool noReset = false;
+  String? userName;
   int _version = 0;
   bool _conflict = false;
   Future<void> _pending = Future.value();
@@ -496,6 +502,8 @@ class _ServerStore implements SnapshotStore {
     login = stored['login'] as String?;
     dataset = stored['dataset'] as String?;
     doctor = stored['doctor'] == true;
+    noReset = stored['noReset'] == true;
+    userName = stored['userName'] as String?;
     final state = stored['state'];
     // 예전 형식(명단이 코드에 있던 때)은 새로 채운다.
     if (state is! Map || state['schema'] != 2) return null;

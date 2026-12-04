@@ -301,7 +301,8 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                   kind: DsButtonKind.gray,
                   expand: true,
                   icon: Icons.restart_alt_rounded,
-                  onPressed: () async {
+                  // 사용해 보기 계정은 여럿이 같은 자료를 쓰므로 막는다 (서버 계정 설정 noreset).
+                  onPressed: repo.resetLocked ? null : () async {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (d) => AlertDialog(
@@ -322,6 +323,14 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                     if (sheet.mounted) Navigator.pop(sheet);
                   },
                 ),
+                if (repo.resetLocked) ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    '사용해 보기 계정에서는 처음 상태로 돌릴 수 없어요.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: T.caption, color: Ds.gray500),
+                  ),
+                ],
                 if (logout != null) ...[
                   const SizedBox(height: 8),
                   DsButton(

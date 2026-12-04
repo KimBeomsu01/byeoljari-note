@@ -26,10 +26,12 @@
 | 의료진 협진 포털 | http://localhost:8093/doctor | http://(이 PC IP):8093/doctor |
 
 로그인 계정과 비밀번호는 저장소에 없고 `backend/.env`에 있어요 (공개 저장소라서).
-- `APP_ACCOUNTS`: `아이디:DB이름:demo|dev[:doctor]`를 쉼표로 이어 써요. 예: `<아이디>:<DB이름>:demo,<의료진 아이디>:<DB이름>:demo:doctor`
+- `APP_ACCOUNTS`: `아이디:DB이름:demo|dev[:옵션…]`를 쉼표로 이어 써요. 예: `<아이디>:<DB이름>:demo,<의료진 아이디>:<DB이름>:demo:doctor`
   - `demo` → **시연 DB**: Claude Design의 가상 자료가 모두 들어 있어요.
   - `dev` → **개발 DB**: 가상 자료 없이, 자리마다 "예시" 카드 하나만 보여요. 실제 기록이 생기면 예시는 사라져요.
   - `doctor` → **의료진(의사) 계정**: **`/doctor`에서만** 로그인돼요. 다른 계정은 `/doctor`에 못 들어가요.
+  - `noreset` → **사용해 보기 계정**: 프로필의 "시연 자료 처음 상태로"가 꺼져요.
+  - `name=1조` → 모바일 기본 사용자를 "1조 선생님"으로 보여 줘요 (DB에는 저장하지 않아요).
 - `APP_TEST_PASSWORD`: 모든 계정의 비밀번호.
 - 두 DB는 같은 코드로 똑같이 움직여요. 다른 것은 처음 채워지는 자료뿐이에요.
 - 패스키 로그인은 `https` 또는 `localhost` 주소에서만 돼요 (`backend/.env`의 `PASSKEY_ORIGIN`과 주소가 같아야 해요).

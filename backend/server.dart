@@ -8,11 +8,15 @@ import 'package:postgres/postgres.dart';
 
 part 'passkey.dart';
 
-/// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발) · 의료진 계정인지.
-typedef Account = ({String database, String dataset, bool doctor});
+/// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발) · 의료진 계정인지
+/// · 자료 처음으로 버튼을 막는지 · 모바일 기본 사용자 이름(없으면 자료 그대로).
+typedef Account = ({String database, String dataset, bool doctor, bool noReset, String? userName});
 
 /// 계정은 저장소에 두지 않고 backend/.env 의 APP_ACCOUNTS 에서 읽는다 (공개 저장소).
-/// 형식: `아이디:DB이름:demo|dev[:doctor]` 를 쉼표로. doctor 계정은 의료진 협진 포털(/doctor)에서만 로그인한다.
+/// 형식: `아이디:DB이름:demo|dev[:옵션...]` 를 쉼표로. 옵션:
+///   doctor   = 의료진 협진 포털(/doctor)에서만 로그인한다.
+///   noreset  = 프로필의 "시연 자료 처음 상태로"(개발 DB는 "비우기")를 막는다 (사용해 보기 계정).
+///   name=이름 = 모바일 기본 사용자 이름을 바꿔 보여 준다 (예: name=1조 → "1조 선생님").
 late final Map<String, Account> accounts;
 
 Map<String, Account> parseAccounts(String? raw) {
@@ -21,7 +25,15 @@ Map<String, Account> parseAccounts(String? raw) {
     final parts = item.trim().split(':');
     if (parts.length < 3 || parts[0].isEmpty || parts[1].isEmpty) continue;
     if (parts[2] != 'demo' && parts[2] != 'dev') continue;
-    out[parts[0]] = (database: parts[1], dataset: parts[2], doctor: parts.length > 3 && parts[3] == 'doctor');
+    final options = parts.skip(3).map((o) => o.trim()).toList();
+    final name = options.where((o) => o.startsWith('name=')).map((o) => o.substring(5).trim()).firstOrNull;
+    out[parts[0]] = (
+      database: parts[1],
+      dataset: parts[2],
+      doctor: options.contains('doctor'),
+      noReset: options.contains('noreset'),
+      userName: name == null || name.isEmpty ? null : name,
+    );
   }
   if (out.isEmpty) throw StateError('backend/.env 에 APP_ACCOUNTS 를 적어 주세요 (아이디:DB이름:demo|dev[:doctor]).');
   return out;
@@ -227,6 +239,8 @@ Future<void> handle(
         'login': session.login,
         'dataset': account.dataset,
         'doctor': account.doctor,
+        'noReset': account.noReset,
+        'userName': account.userName,
       });
       return;
     }

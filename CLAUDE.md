@@ -49,7 +49,7 @@ test/core, test/features
 - 앱 컨테이너 `byeoljari-new2-app-1`이 8093 포트에서 `build/web`을 그대로 서빙하고 `/api/*`를 처리한다. 빌드만 다시 하면 컨테이너는 그대로 둬도 된다.
 - DB는 같은 `compose.yaml`의 `postgres` 서비스(볼륨 `pgdata`). 처음 켤 때 `backend/db-init/`이 `APP_ACCOUNTS`의 DB를 만들고, 표는 서버가 만든다. 팀원 설정 순서는 `SETUP.md`.
 - `backend/compose.override.yaml`(올리지 않음)이 있으면 그 PC만 다르게 돈다. 원래 개발 PC는 이것으로 예전 DB 컨테이너(`byeoljari-note-db`)에 그대로 붙는다.
-- 계정은 저장소에 쓰지 않는다 (공개 저장소). `backend/.env`의 `APP_ACCOUNTS` (`아이디:DB이름:demo|dev[:doctor]`, 쉼표로)와 `APP_TEST_PASSWORD`. 서버가 `GET /api/state`로 `dataset`(demo · dev)과 `doctor`를 알려 주고, 앱은 그 값으로 DB 종류와 화면을 정한다.
+- 계정은 저장소에 쓰지 않는다 (공개 저장소). `backend/.env`의 `APP_ACCOUNTS` (`아이디:DB이름:demo|dev[:옵션…]`, 쉼표로)와 `APP_TEST_PASSWORD`. 옵션: `doctor` · `noreset`(자료 처음으로 버튼 막기) · `name=1조`(모바일 기본 사용자 이름 바꿔 보이기). 서버가 `GET /api/state`로 `dataset`(demo · dev) · `doctor` · `noReset` · `userName`을 알려 주고, 앱은 그 값으로 DB 종류와 화면을 정한다 (`repo.resetLocked`, `repo.overrideStaffName` — 저장하지 않음).
 - 의료진(doctor) 계정은 `/doctor`에서만, `/doctor`는 의료진 계정만 로그인된다 (서버 로그인 + 앱 둘 다 확인).
 - 의료 호출 흐름: 앱 간호쌤 호출(`callNurse`, 별님카드에 기록) → 의료 호출함(간호사) 호출함 → 간호사가 의료진에게 보냄(`forwardCall`, `MedicalCall.doctorId`) → 의료진 협진 포털. 간호사 채팅방 = 의료진별(`doc:<의사>`), 의사 채팅방 = 별님별(`res:<별님>`), 안 읽은 수는 `_reads`(스냅샷 `reads`). 채팅은 목록 사이에서 아래로 펼친다 (`pc_medical_rooms.dart`).
 - 상태는 계정마다 JSON 한 덩어리: `byeoljari_new2.snapshot` (id=1, version으로 낙관적 잠금, 충돌 시 409).
