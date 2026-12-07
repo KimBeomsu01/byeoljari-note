@@ -3,17 +3,20 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/ds.dart';
+import 'core/models.dart' show Role;
 import 'core/photo.dart';
 import 'core/providers.dart';
 import 'core/repository.dart';
 import 'core/storage.dart';
 import 'core/theme.dart';
+import 'signup_page.dart';
 import 'passkeys_stub.dart' if (dart.library.js_interop) 'passkeys_web.dart';
 import 'server_feedback_stub.dart' if (dart.library.js_interop) 'server_feedback_web.dart';
 import 'tab_token_stub.dart' if (dart.library.js_interop) 'tab_token_web.dart';
@@ -138,6 +141,14 @@ class _ServerAppState extends State<ServerApp> {
       final repo = InMemoryRepository(dataset: dataset, snapshot: snapshot, store: store);
       // 처음 여는 DB(비어 있음)면 처음 상태를 바로 저장해 둔다.
       if (snapshot == null) await store.save(repo.toSnapshot());
+      // 회원 계정: 나 = 로그인한 사람. 명단에 없으면 넣는다 (가입 승인 뒤 첫 로그인).
+      if (store.member case final Map<String, dynamic> m) {
+        final id = m['id'] as String;
+        repo.memberMode = true;
+        repo.memberId = id;
+        repo.memberAdmin = m['admin'] == true;
+        repo.ensureMember(id, m['name'] as String, role: id == 'admin' ? Role.office : Role.care);
+      }
       repo.resetLocked = store.noReset;
       if (store.userName != null) repo.overrideStaffName(repo.defaultUser('mobile'), store.userName!);
       store.repo = repo;
@@ -206,6 +217,15 @@ class _ServerAppState extends State<ServerApp> {
           photoAccessProvider.overrideWithValue(
             () => (base: store.api, headers: {if (store.token != null) 'Authorization': 'Bearer ${store.token}'}),
           ),
+          memberApiProvider.overrideWithValue(MemberApi(
+            list: () async => [for (final u in (await store.request('users'))['users'] as List) (u as Map).cast<String, dynamic>()],
+            update: (id, {status, admin}) async => ((await store.request('users', 'POST', {
+              'id': id,
+              'status': ?status,
+              'admin': ?admin,
+            }))['user'] as Map)
+                .cast<String, dynamic>(),
+          )),
         ],
         child: ByeoljariApp(pc: isPc),
       );
@@ -218,7 +238,12 @@ class _ServerAppState extends State<ServerApp> {
       },
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: _LoginPage(
+      locale: const Locale('ko'),
+      supportedLocales: const [Locale('ko')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      scrollBehavior: const AppScrollBehavior(),
+      // 로그인 화면에서 뒤로가기를 눌러도 앱 밖(이전 사이트 · 홈 화면)으로 나가지 않는다.
+      home: PopScope(canPop: false, child: _LoginPage(
         pc: isPc,
         doctor: kind == 'doctor',
         login: login,
@@ -228,10 +253,31 @@ class _ServerAppState extends State<ServerApp> {
         onPassword: () => _open(_LoginMode.password),
         onPasskey: passkeyButtonAvailable ? () => _open(_LoginMode.passkey) : null,
         onRegister: passkeyButtonAvailable ? () => _open(_LoginMode.register) : null,
+        // 회원가입 (의료진 협진 포털은 가입 없음)
+        onSignup: kind == 'doctor'
+            ? null
+            : (ctx) => Navigator.of(ctx).push(MaterialPageRoute(
+                  builder: (_) => SignupPage(
+                    loadClasses: () async => [
+                      for (final c in ((await store.request('signup/classes'))['classes'] as List))
+                        (id: (c as Map)['id'] as String, name: c['name'] as String),
+                    ],
+                    submit: (body) async {
+                      try {
+                        await store.request('signup', 'POST', body);
+                        return null;
+                      } on _ServerError catch (e) {
+                        return e.message;
+                      } catch (_) {
+                        return '서버에 연결하지 못했어요.';
+                      }
+                    },
+                  ),
+                )),
         passkeyHint: !passkeyButtonAvailable && kIsWeb && Uri.base.host == '127.0.0.1'
             ? '패스키는 http://localhost:8093/login 에서 사용할 수 있어요.'
             : null,
-      ),
+      )),
     );
   }
 }
@@ -249,8 +295,12 @@ class _LoginPage extends StatelessWidget {
     this.onPasskey,
     this.onRegister,
     this.passkeyHint,
+    this.onSignup,
   });
   final bool pc;
+
+  /// [회원가입] (가입 화면을 연다).
+  final void Function(BuildContext context)? onSignup;
 
   /// 의료진 협진 포털 주소(/doctor)로 들어왔을 때.
   final bool doctor;
@@ -318,7 +368,7 @@ class _LoginPage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          doctor ? '의료진 협진 포털' : (pc ? '오피스 웹' : '생활관'),
+                          doctor ? '의료진 협진 포털' : (pc ? '관리자 페이지' : '생활관'),
                           style: const TextStyle(fontSize: T.caption, fontWeight: FontWeight.w600, color: Ds.gray600),
                         ),
                       ],
@@ -341,7 +391,7 @@ class _LoginPage extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            '테스트 계정으로 들어가요.',
+                            '가입한 아이디로 들어가요.',
                             style: TextStyle(fontSize: T.caption, color: Ds.gray500),
                           ),
                           const SizedBox(height: 20),
@@ -410,7 +460,16 @@ class _LoginPage extends StatelessWidget {
                               onPressed: busy ? null : onRegister,
                               child: const Text('비밀번호로 로그인하고 패스키 등록', style: TextStyle(fontSize: T.label)),
                             ),
-                          ] else if (passkeyHint != null) ...[
+                          ],
+                          if (onSignup != null) ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                              key: const Key('open-signup'),
+                              onPressed: busy ? null : () => onSignup!(context),
+                              child: const Text('처음이세요? 회원가입', style: TextStyle(fontSize: T.label, fontWeight: FontWeight.w600)),
+                            ),
+                          ],
+                          if (onPasskey == null && passkeyHint != null) ...[
                             const SizedBox(height: 12),
                             SelectableText(
                               passkeyHint!,
@@ -463,6 +522,9 @@ class _ServerStore implements SnapshotStore {
   /// 사용해 보기 계정: "자료 처음 상태로"를 막는다 · 모바일 사용자 이름을 바꿔 보여 준다.
   bool noReset = false;
   String? userName;
+
+  /// 회원 계정이면 {id, name, admin, classIds}.
+  Map<String, dynamic>? member;
   int _version = 0;
   bool _conflict = false;
   Future<void> _pending = Future.value();
@@ -504,6 +566,7 @@ class _ServerStore implements SnapshotStore {
     doctor = stored['doctor'] == true;
     noReset = stored['noReset'] == true;
     userName = stored['userName'] as String?;
+    member = (stored['member'] as Map?)?.cast<String, dynamic>();
     final state = stored['state'];
     // 예전 형식(명단이 코드에 있던 때)은 새로 채운다.
     if (state is! Map || state['schema'] != 2) return null;

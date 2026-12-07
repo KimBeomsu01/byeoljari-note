@@ -1,7 +1,7 @@
 // 03 체온 측정 (Claude Design QuickVital.dc.html, data-screen="quick-vital-dial").
 // 탭 바 가운데 버튼으로 여는 전체 화면 레이어. 상단 바 없음 — 맨 위가 담당 반 다이얼.
 // 위에서부터: ClassDial → ResidentDial → VitalDisplay (여기까지 SelectionGestureArea)
-// → VitalDial(링 · −/+ · 길게 눌러 기록) → PresetChips → (주의 이상이면) AlertActionSheet.
+// → VitalDial(링 · −/+ · 길게 눌러 기록) → PresetChips → 간호쌤 호출.
 // 아래 탭 바(가운데 X)는 app.dart가 그린다.
 import 'dart:async';
 import 'dart:math' as math;
@@ -18,7 +18,6 @@ import '../../core/photo.dart';
 import '../../core/providers.dart';
 import '../../core/repository.dart';
 import '../../core/theme.dart';
-import '../alert_case/alert_sheet.dart';
 import 'nurse_call_sheet.dart';
 import 'quick_temp_controller.dart';
 
@@ -37,7 +36,7 @@ const _presets = [365, 371, 378, 384, 390];
 const double _bottomGap = 32;
 
 /// 다이얼을 뺀 나머지 높이 (반 56 + 별님 93.5 + 체온 표시 141.5 + 다이얼 위아래 24 + 프리셋 48).
-const double _fixedHeight = 363 + 16 + 44; // + 간호쌤 호출 버튼
+const double _fixedHeight = 363 + 16 + 48; // + 간호쌤 호출 버튼
 
 enum _Kind { idle, normal, high, low }
 
@@ -75,7 +74,6 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
   bool _flash = false;
 
   final _scroll = ScrollController();
-  final _sheetKey = GlobalKey();
 
   String _toast = '';
   int _toastSeq = 0;
@@ -158,18 +156,6 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
       if (mounted) setState(() => _flash = false);
     });
     _showToast('체온 ${formatTemp(res.measurement.value)}° 기록이 완료되었습니다.');
-    if (res.measurement.judgment.stage != Stage.normal) {
-      // 다이얼 아래에 붙은 알림 시트가 다 보이게 내린다.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final c = _sheetKey.currentContext;
-        if (c != null && c.mounted) {
-          Scrollable.ensureVisible(c,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-        }
-      });
-    }
   }
 
   // ── SelectionGestureArea: 좌우 = 지금 단계 다이얼 한 칸, 아래 = 별님 단계, 위 = 반 단계
@@ -238,22 +224,13 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
     final v = _ctrl.view();
     final now = repo.now();
     final sel = v.selected;
-    final base = sel == null ? null : repo.baselineOf(sel.id, now).value;
+    final baseline = sel == null ? null : repo.baselineOf(sel.id, now);
+    final base = baseline?.value;
     final diff = base == null ? 0 : st.value - base;
-    final kind = sel == null ? _Kind.idle : (diff >= 5 ? _Kind.high : (diff <= -5 ? _Kind.low : _Kind.normal));
+    // 앱은 고온 · 저온을 판정하지 않는다. 그 별님의 평소 95% 범위(기준선 ± 2SD) 밖이면 색만 바꾼다.
+    final side = baseline?.sideOf(st.value) ?? 0;
+    final kind = sel == null ? _Kind.idle : (side > 0 ? _Kind.high : (side < 0 ? _Kind.low : _Kind.normal));
     final tone = _Tone.of(kind);
-
-    // 방금 기록이 주의 이상이면 알림 시트 (값·별님을 바꾸면 컨트롤러가 지운다)
-    final rec = st.recorded;
-    final recNow = rec == null
-        ? null
-        : repo.measurementsOf(rec.measurement.residentId).where((m) => m.id == rec.measurement.id).firstOrNull;
-    final showSheet = rec != null &&
-        sel != null &&
-        rec.measurement.residentId == sel.id &&
-        recNow != null &&
-        !recNow.isVoided &&
-        rec.measurement.judgment.stage != Stage.normal;
 
     final focus = sel ?? (v.ri >= 0 ? v.residents[v.ri] : null);
     final example = (focus?.example ?? false) || (v.cls?.example ?? false);
@@ -288,18 +265,6 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
                           _nurseCallButton(sel),
                         ]),
                       ),
-                      if (showSheet)
-                        Padding(
-                          key: _sheetKey,
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                          child: _Appear(
-                            child: AlertActionSheet(
-                              result: rec,
-                              onToast: _showToast,
-                              onUndone: () => _ctrl.clearRecorded(),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 );
@@ -648,36 +613,13 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
 
   /// PresetChips: 누르면 그 값으로. 지금 값과 같은 칩이 선택 표시.
   /// [간호쌤 호출]: 의료 호출함(간호사)으로 호출 + 별님카드에 기록. 별님을 골라야 누를 수 있다.
+  /// 누르면 확인 창 → 호출. 호출 중이면 빨갛게 빛나고, 다시 누르면 취소를 묻는다.
   Widget _nurseCallButton(Resident? sel) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Center(
-          child: Semantics(
-            button: true,
-            enabled: sel != null,
-            label: sel == null ? '간호쌤 호출 (별님을 먼저 고르세요)' : '${sel.name} 별님 간호쌤 호출',
-            excludeSemantics: true,
-            child: OutlinedButton.icon(
-              key: const Key('qt-nurse-call'),
-              onPressed: sel == null
-                  ? null
-                  : () async {
-                      final sent = await showNurseCallSheet(context, sel.id);
-                      if (sent && mounted) _showToast('간호 선생님께 호출했어요 · 별님카드에 남겼어요');
-                    },
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                foregroundColor: Ds.red500,
-                disabledForegroundColor: Ds.gray400,
-                side: BorderSide(color: sel == null ? Ds.gray200 : Ds.borderDanger),
-                backgroundColor: sel == null ? Colors.transparent : Ds.red50,
-                shape: const StadiumBorder(),
-                textStyle: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w700),
-              ),
-              icon: const Icon(Icons.medical_services_rounded, size: 18),
-              label: Text(sel == null ? '별님을 고르면 간호쌤을 부를 수 있어요' : '간호쌤 호출'),
-            ),
-          ),
+          child: NurseCallButton(residentId: sel?.id, onToast: (t) {
+            if (mounted) _showToast(t);
+          }),
         ),
       );
 

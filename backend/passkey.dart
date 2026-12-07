@@ -7,9 +7,9 @@ String randomId() =>
 
 /// 새 로그인. 이전 로그인은 지우지 않는다: 같은 브라우저의 다른 탭이 다른 계정으로
 /// (예: /pc 간호사 · /doctor 의료진) 각자 토큰을 쓰고 있을 수 있다. 끝난 로그인은 12시간 뒤 정리된다.
-void startSession(HttpRequest req, String login, Cookie? previous) {
+void startSession(HttpRequest req, String login, Cookie? previous, {bool member = false}) {
   final token = randomId();
-  sessions[token] = (login: login, expires: DateTime.now().add(loginDuration));
+  sessions[token] = (login: login, expires: DateTime.now().add(loginDuration), member: member);
   req.response.cookies.add(
     Cookie('byeoljari_new2', token)
       ..path = '/api/'

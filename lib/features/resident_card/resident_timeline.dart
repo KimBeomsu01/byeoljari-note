@@ -9,6 +9,7 @@ import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../core/routes.dart';
 import '../../core/theme.dart';
+import '../handover/entry_confirm_bar.dart';
 
 // ── 자료
 
@@ -27,7 +28,6 @@ class TempRecord extends TimelineRecord {
   DateTime get at => m.measuredAt;
 
   /// 평소가 아닌 값 (vital-warning). 무효는 평소 줄 모양으로 지운 표시만.
-  bool get isWarning => !m.isVoided && m.judgment.stage != Stage.normal;
 }
 
 /// 관찰 기록 · 감각 메모 · 반 공지.
@@ -92,7 +92,7 @@ List<TimelineRecord> buildTimeline(InMemoryRepository repo, String residentId, D
   final since = DateTime(now.year, now.month, now.day - 1);
   final ms = repo
       .measurementsOf(residentId)
-      .where((m) => !m.measuredAt.isBefore(since) || m.judgment.stage != Stage.normal || linked.containsKey(m.id))
+      .where((m) => !m.measuredAt.isBefore(since) || linked.containsKey(m.id))
       .toList();
   final ids = {for (final m in ms) m.id};
   return <TimelineRecord>[
@@ -140,7 +140,7 @@ String searchTextOf(TimelineRecord r, InMemoryRepository repo) => switch (r) {
       TempRecord(:final m, :final entry) => [
           '체온',
           formatTemp(m.value),
-          _stageWord(m),
+          diffWords(repo.diffOf(m)),
           if (m.isVoided) '무효 잘못 잰 값',
           repo.staff(m.recordedBy).name,
           entry?.body ?? '',
@@ -154,8 +154,6 @@ String kindTagOf(Entry e) => switch (e.kindLabel) {
       '감각 메모' => '감각 특이사항',
       _ => e.kindLabel,
     };
-
-String _stageWord(Measurement m) => m.judgment.stage == Stage.normal ? '정상' : m.judgment.stage.label;
 
 const _weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 
@@ -308,31 +306,30 @@ class TimelineDivider extends StatelessWidget {
 
 /// 흰 카드 (TimelineItem 바탕).
 class _ItemCard extends StatelessWidget {
-  const _ItemCard({required this.child, this.radius = 24, this.padding = 16});
+  const _ItemCard({required this.child, this.radius = 24, this.padding = 16, this.entryId});
   final Widget child;
   final double radius;
   final double padding;
 
+  /// 있으면 눌러서 그 글을 한 화면에 크게 본다 (수정 · 삭제).
+  final String? entryId;
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => DsCard(
+        radius: radius,
         padding: EdgeInsets.all(padding),
-        decoration: BoxDecoration(
-          color: Ds.surface,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: Ds.borderCard),
-          boxShadow: Ds.shadowSm,
-        ),
+        onTap: entryId == null ? null : () => openEntry(context, entryId!),
         child: child,
       );
 }
 
 /// 종류 꼬리표 (radius 6).
 class _KindTag extends StatelessWidget {
-  const _KindTag(this.text, {required this.bg, required this.fg, this.size = T.micro});
+  const _KindTag(this.text, {required this.bg, required this.fg});
   final String text;
   final Color bg;
   final Color fg;
-  final double size;
+  static const double size = T.micro;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -384,112 +381,9 @@ class TimelineItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (record) {
-        TempRecord r when r.isWarning => _VitalWarning(r: r, repo: repo, now: now),
         TempRecord r => _VitalNormal(r: r, repo: repo),
         EntryRecord r => _EntryItem(r: r, repo: repo),
       };
-}
-
-class _VitalWarning extends StatelessWidget {
-  const _VitalWarning({required this.r, required this.repo, required this.now});
-  final TempRecord r;
-  final InMemoryRepository repo;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = r.m;
-    final low = m.judgment.stage == Stage.low;
-    final fg = low ? Ds.blue500 : Ds.red500;
-    final bg = low ? Ds.blue50 : Ds.red50;
-    final diff = m.judgment.diff;
-    final diffText = diff == 0 ? '평소와 같음' : '${fmtDiffDeg(diff)} ${diff > 0 ? '상승' : '하강'}';
-    final c = m.caseId == null ? null : repo.allCases.where((x) => x.id == m.caseId).firstOrNull;
-    final task = r.entry?.task;
-    final body = r.entry?.body;
-
-    String? status;
-    if (c != null) {
-      if (!c.isOpen) {
-        status = '대응 종료';
-      } else if (c.remeasureAt != null) {
-        status = c.remeasureAt!.isBefore(now) ? '${hhmm(c.remeasureAt!)} 재측정 시간 지남' : '${hhmm(c.remeasureAt!)} 재측정 예정';
-      } else {
-        status = '${c.kindLabel} 중';
-      }
-    } else if (task != null) {
-      status = task.done ? '재측정 완료' : (task.dueAt != null ? '${hhmm(task.dueAt!)} 재측정 예정' : '재측정 예정');
-    }
-
-    return Semantics(
-      container: true,
-      label: '체온 ${formatTemp(m.value)}도 ${m.judgment.stage.label}',
-      child: _ItemCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                _KindTag('${formatTemp(m.value)}° ${m.judgment.stage.label}', bg: bg, fg: fg, size: T.caption),
-                Text(diffText, style: TextStyle(fontSize: T.caption, height: 1.5, fontWeight: FontWeight.w600, color: fg)),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            _Meta(author: repo.staff(m.recordedBy).name, time: hhmm(m.measuredAt)),
-          ]),
-          if (body != null && body.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(body, style: _bodyStyle.copyWith(fontSize: T.body)),
-          ],
-          if (c != null || status != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.only(top: 8),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: Ds.gray100))),
-              child: Row(children: [
-                if (c != null)
-                  _CaseLink(caseItem: c)
-                else
-                  const SizedBox.shrink(),
-                const SizedBox(width: 8),
-                if (status != null)
-                  Expanded(
-                    child: Text(status,
-                        textAlign: TextAlign.right,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: T.caption, height: 1.5, fontWeight: FontWeight.w500, color: Ds.gray500)),
-                  ),
-              ]),
-            ),
-          ],
-        ]),
-      ),
-    );
-  }
-}
-
-/// "대응 이력 #102 >" → 이상 건 상세.
-class _CaseLink extends StatelessWidget {
-  const _CaseLink({required this.caseItem});
-  final Case caseItem;
-
-  @override
-  Widget build(BuildContext context) {
-    final n = RegExp(r'(\d+)$').firstMatch(caseItem.id)?.group(1);
-    return InkWell(
-      onTap: () => openCaseDetail(context, caseItem.id),
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(n == null ? '대응 이력' : '대응 이력 #$n',
-              style: const TextStyle(fontSize: T.caption, height: 1.5, fontWeight: FontWeight.w700, color: Ds.blue500)),
-          const SizedBox(width: 2),
-          const Icon(Icons.chevron_right_rounded, size: 14, color: Ds.blue500),
-        ]),
-      ),
-    );
-  }
 }
 
 class _VitalNormal extends StatelessWidget {
@@ -503,10 +397,11 @@ class _VitalNormal extends StatelessWidget {
     final voided = m.isVoided;
     final note = voided
         ? '${m.voidReason ?? '잘못 잰 값'} · 무효'
-        : '${_stageWord(m)} (${fmtDiffDeg(m.judgment.diff)})${m.correctsId != null ? ' · 다시 잼' : ''}';
+        : '${diffWords(repo.diffOf(m))}${m.correctsId != null ? ' · 다시 잼' : ''}';
+    final noteColor = voided ? Ds.gray500 : deviationColor(repo.sideOf(m));
     return Semantics(
       container: true,
-      label: voided ? '무효 처리된 체온 ${formatTemp(m.value)}도' : '체온 ${formatTemp(m.value)}도 ${_stageWord(m)}',
+      label: voided ? '무효 처리된 체온 ${formatTemp(m.value)}도' : '체온 ${formatTemp(m.value)}도 $note',
       child: _ItemCard(
         radius: 20,
         padding: 14,
@@ -528,7 +423,7 @@ class _VitalNormal extends StatelessWidget {
                 child: Text(note,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: T.caption, height: 1.5, fontWeight: FontWeight.w500, color: Ds.gray500)),
+                    style: TextStyle(fontSize: T.caption, height: 1.5, fontWeight: FontWeight.w600, color: noteColor)),
               ),
             ]),
           ),
@@ -545,24 +440,18 @@ class _EntryItem extends StatelessWidget {
   final EntryRecord r;
   final InMemoryRepository repo;
 
-  /// "확인 3/4": 그 기록을 쓴 근무조(+쓴 사람) 중 확인한 사람. 쓴 사람은 확인한 것으로 센다.
-  String _readLabel(Entry e) {
-    final readers = {for (final x in repo.readersOf(e.id)) x.staffId, e.authorId};
-    final shift = repo.shiftAt(e.createdAt);
-    if (shift == null) return '확인 ${readers.length}명';
-    final team = {...shift.staffIds, e.authorId};
-    return '확인 ${readers.where(team.contains).length}/${team.length}';
-  }
+  /// 본 사람 수: 그 반 담당 선생님 중 본 사람 (최대는 담당 선생님 수).
+  String _readLabel(Entry e) => '본 사람 ${repo.viewCount(e)}명';
 
   @override
   Widget build(BuildContext context) {
     final e = r.e;
     final (bg, fg) = r.isSensory ? (Ds.blue50, Ds.blue500) : (Ds.gray100, Ds.gray700);
     final observation = !r.isNotice && !r.isSensory;
-    final readers = {for (final x in repo.readersOf(e.id)) x.staffId, e.authorId}.length;
     return Semantics(
       container: true,
       child: _ItemCard(
+        entryId: e.id,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Align(alignment: Alignment.centerLeft, child: _KindTag(kindTagOf(e), bg: bg, fg: fg))),
@@ -585,13 +474,14 @@ class _EntryItem extends StatelessWidget {
               Text('사진 ${e.photoCount}장', style: const TextStyle(fontSize: T.caption, height: 1.5, color: Ds.gray500)),
             ]),
           ],
+          if (e.needsConfirm) ...[const SizedBox(height: 12), EntryConfirmBar(e)],
           if (r.isSensory) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.only(top: 8),
               decoration: const BoxDecoration(border: Border(top: BorderSide(color: Ds.gray100))),
               child: Row(children: [
-                Text('확인 $readers명',
+                Text(_readLabel(e),
                     style: const TextStyle(fontSize: T.micro, height: 1.5, fontWeight: FontWeight.w600, color: Ds.blue500)),
                 const SizedBox(width: 8),
                 const Text('·', style: TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500)),

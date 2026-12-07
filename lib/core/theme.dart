@@ -1,5 +1,6 @@
 // 디자인 토큰 — Claude Design "별자리노트" 캔버스의 tokens.css / tokens.json 값 그대로.
 // 예전 이름(brandDark, inkMain …)은 다른 화면이 그대로 쓰도록 남겨 두고 값만 새 토큰으로 바꿨다.
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import 'models.dart';
@@ -33,6 +34,7 @@ class Ds {
   static const green50 = Color(0xFFE8F9F1);
   static const orange500 = Color(0xFFFF8A00);
   static const orange50 = Color(0xFFFFF4E6);
+  static const amber600 = Color(0xFFB7791F); // "확인해 주세요"
   static const cyan500 = Color(0xFF00B8D9);
   static const cyan50 = Color(0xFFE6FCFF);
 
@@ -46,7 +48,7 @@ class Ds {
   static const shadowSm = [BoxShadow(color: Color(0x0D000000), blurRadius: 2, offset: Offset(0, 1))];
   static const shadowBar = [BoxShadow(color: Color(0x08000000), blurRadius: 3, offset: Offset(0, 1))];
   static const shadowTile = [BoxShadow(color: Color(0x0A000000), blurRadius: 4, offset: Offset(0, 1))];
-  static const shadowCard = [BoxShadow(color: Color(0x08000000), blurRadius: 12, offset: Offset(0, 2))];
+  static const shadowCard = [BoxShadow(color: Color(0x0A000000), blurRadius: 6, offset: Offset(0, 2))]; // 흐림이 작을수록 스크롤이 가볍다
   static const shadowFloat = [BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 2))];
   static const shadowDial = [BoxShadow(color: Color(0x12000000), blurRadius: 24, offset: Offset(0, 8))];
   static const shadowDanger = [BoxShadow(color: Color(0x0FF04452), blurRadius: 16, offset: Offset(0, 4))];
@@ -187,6 +189,15 @@ ThemeData buildTheme({String? fontFamily}) {
 
   return base.copyWith(
     textTheme: text,
+    // 화면 넘김: 모든 기기에서 옆으로 밀려 들어오고, 왼쪽 끝을 밀어서 뒤로 갈 수 있다 (아이폰 방식).
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: CupertinoPageTransitionsBuilder(),
+    }),
     appBarTheme: AppBarTheme(
       backgroundColor: Ds.bg,
       foregroundColor: Ds.gray900,
@@ -315,4 +326,16 @@ ThemeData buildTheme({String? fontFamily}) {
       textStyle: s(T.body, FontWeight.w500).copyWith(color: Ds.gray900),
     ),
   );
+}
+
+/// 쫀득한 스크롤: 목록 끝에서 살짝 늘어났다가 튕겨 돌아온다 (아이폰 방식, 모든 기기 같게).
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) => const BouncingScrollPhysics(decelerationRate: ScrollDecelerationRate.normal);
+
+  /// 안드로이드의 끝 번짐(glow·stretch) 대신 튕김만 쓴다.
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) => child;
 }

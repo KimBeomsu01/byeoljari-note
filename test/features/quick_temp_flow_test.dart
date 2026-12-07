@@ -8,7 +8,6 @@ import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/seed.dart';
 import 'package:byeoljari_note/core/theme.dart';
-import 'package:byeoljari_note/features/alert_case/alert_sheet.dart';
 import 'package:byeoljari_note/features/quick_temp/quick_temp_controller.dart';
 import 'package:byeoljari_note/features/quick_temp/quick_temp_screen.dart';
 import 'package:byeoljari_note/core/photo.dart';
@@ -206,7 +205,6 @@ void main() {
     expect(m.recordedBy, 'kim_haneul');
     expect(m.judgment.stage, Stage.normal);
     expect(find.text('체온 ${(m.value / 10).toStringAsFixed(1)}° 기록이 완료되었습니다.'), findsOneWidget);
-    expect(find.byType(AlertActionSheet), findsNothing);
 
     // 반 단계에서 누르면 기록 대신 안내
     h.ctrl.setLevel(QtLevel.classes);
@@ -218,124 +216,9 @@ void main() {
     expect(find.text('별님을 먼저 선택해 주세요.'), findsNothing);
   });
 
-  testWidgets('38.4 기록 → 알림 시트 + 간호 선생님 호출 · 통화 요청 · 30분 뒤 · 투약 지침', (tester) async {
-    final h = await _open(tester);
-    final minjun = residentByName('김민준').id;
-    final callsBefore = h.repo.calls.length;
-    await tester.tap(find.text('38.4°'));
-    await tester.pump();
-    await _hold(tester, 600);
-    await _settle(tester);
 
-    final m = h.repo.latestOf(minjun)!;
-    expect(m.value, 384);
-    expect(m.judgment.stage.opensCase, isTrue);
-    final c = h.repo.openCaseOf(minjun)!;
-    final call = h.repo.openCalls.where((x) => x.residentId == minjun).single;
-    expect(h.repo.calls.length, callsBefore + 1);
-    expect(call.caseId, c.id);
-    expect(find.byType(AlertActionSheet), findsOneWidget);
-    expect(find.text('간호 선생님에게 이상 알림이 전송됐어요'), findsOneWidget);
-    expect(find.text('방금'), findsOneWidget);
-    expect(find.text('▲ ${((384 - m.judgment.baseline) / 10).toStringAsFixed(1)}°'), findsOneWidget);
 
-    // [간호 선생님 바로 통화] → 열린 호출에 통화 요청 (새 호출은 안 생김)
-    await tester.ensureVisible(find.text('간호 선생님 바로 통화'));
-    await tester.tap(find.text('간호 선생님 바로 통화'));
-    await tester.pump();
-    expect(h.repo.messagesOf(call.id).where((x) => x.body == callRequestText && x.authorId == 'kim_haneul'), hasLength(1));
-    expect(h.repo.calls.length, callsBefore + 1);
-    expect(find.text('간호 선생님에게 통화 요청을 보냈어요'), findsOneWidget);
 
-    // [30분 뒤 다시 측정 알림] → 재측정 예약
-    await tester.ensureVisible(find.text('30분 뒤 다시 측정 알림'));
-    await tester.tap(find.text('30분 뒤 다시 측정 알림'));
-    await tester.pump();
-    expect(h.repo.caseById(c.id).remeasureAt, _clock.add(const Duration(minutes: 30)));
-    expect(find.text('14:30에 다시 측정하도록 남겼어요'), findsOneWidget);
-
-    // [투약 지침 확인] → 지침이 없으면 안내
-    await tester.ensureVisible(find.text('투약 지침 확인'));
-    await tester.tap(find.text('투약 지침 확인'));
-    await _settle(tester);
-    expect(find.text('김민준 투약 지침'), findsOneWidget);
-    expect(find.text('등록된 지침이 없어요'), findsOneWidget);
-    await tester.tap(find.text('닫기'));
-    await _settle(tester);
-    expect(find.text('김민준 투약 지침'), findsNothing);
-
-    // 값을 바꾸면 시트는 사라진다
-    await tester.tap(find.bySemanticsLabel('체온 감소'));
-    await tester.pump();
-    expect(find.byType(AlertActionSheet), findsNothing);
-  });
-
-  testWidgets('투약 지침은 의료진 글 그대로 (이서준)', (tester) async {
-    final h = await _open(tester);
-    final seojun = residentByName('이서준').id;
-    h.ctrl.openFor(seojun);
-    await _settle(tester);
-    h.ctrl.setValue(384);
-    await tester.pump();
-    await _hold(tester, 600);
-    await _settle(tester);
-    // 이미 열린 이상 건 + 호출이 있어 재측정 값이 호출 대화에 붙는다 → 알림 전송 문구
-    expect(find.text('간호 선생님에게 이상 알림이 전송됐어요'), findsOneWidget);
-    await tester.ensureVisible(find.text('투약 지침 확인'));
-    await tester.tap(find.text('투약 지침 확인'));
-    await _settle(tester);
-    expect(find.text('이서준 투약 지침'), findsOneWidget);
-    expect(find.text(h.repo.guidelineOf(seojun)!.body), findsOneWidget);
-  });
-
-  testWidgets('잘못 쟀어요 → 무효 표시 (지우지 않음) · 새로 생긴 이상 건·호출은 오측정으로 끝', (tester) async {
-    final h = await _open(tester);
-    final minjun = residentByName('김민준').id;
-    final count = h.repo.measurementsOf(minjun).length;
-    h.ctrl.setValue(384);
-    await tester.pump();
-    await _hold(tester, 600);
-    await _settle(tester);
-    final m = h.st.recorded!.measurement;
-    final caseId = h.repo.openCaseOf(minjun)!.id;
-    final callId = h.repo.openCalls.where((x) => x.residentId == minjun).single.id;
-
-    await tester.ensureVisible(find.text('잘못 쟀어요'));
-    await tester.tap(find.text('잘못 쟀어요'));
-    await _settle(tester);
-    expect(h.repo.measurementsOf(minjun).length, count + 1, reason: '기록은 지우지 않는다');
-    expect(h.repo.measurement(m.id).isVoided, isTrue);
-    expect(h.repo.measurement(m.id).voidedBy, 'kim_haneul');
-    expect(h.repo.caseById(caseId).isOpen, isFalse);
-    expect(h.repo.callById(callId).isOpen, isFalse);
-    expect(find.byType(AlertActionSheet), findsNothing);
-    expect(find.text('기록을 취소했어요.'), findsOneWidget);
-  });
-
-  testWidgets('주의(평소 +0.5): 할 일이 생기고, 통화 요청은 새 긴급 호출로', (tester) async {
-    final h = await _open(tester);
-    final minjun = residentByName('김민준').id;
-    h.ctrl.setValue(_base(h.repo, minjun) + 5);
-    await tester.pump();
-    await _hold(tester, 600);
-    await _settle(tester);
-    expect(h.repo.latestOf(minjun)!.judgment.stage, Stage.caution);
-    expect(h.repo.openTempTasksOf(minjun), isNotEmpty);
-    expect(find.text('30분 뒤 다시 측정할 일이 생겼어요'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('30분 뒤 다시 측정 알림'));
-    await tester.tap(find.text('30분 뒤 다시 측정 알림'));
-    await tester.pump();
-    expect(find.text('14:30에 다시 측정할 일이 이미 생겼어요'), findsOneWidget);
-
-    expect(h.repo.openCalls.where((c) => c.residentId == minjun), isEmpty);
-    await tester.ensureVisible(find.text('간호 선생님 바로 통화'));
-    await tester.tap(find.text('간호 선생님 바로 통화'));
-    await tester.pump();
-    final call = h.repo.openCalls.where((c) => c.residentId == minjun).single;
-    expect(call.level, CallLevel.urgent);
-    expect(call.summary, callRequestText);
-  });
 
   testWidgets('권한 없는 반: 기록 버튼 비활성 + 이유', (tester) async {
     final h = await _open(tester);
@@ -365,9 +248,6 @@ void main() {
     await tester.pump();
     await _hold(tester, 600);
     await _settle(tester);
-    expect(find.byType(AlertActionSheet), findsOneWidget);
-    // 시트가 화면 안으로 올라와 있다
-    expect(tester.getRect(find.text('잘못 쟀어요')).bottom, lessThanOrEqualTo(640 - 64));
     expect(tester.takeException(), isNull);
 
     // 큰 글자에서도 넘치지 않는다
@@ -377,14 +257,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('개발 DB: 예시 반 · 예시 별님 + 예시 표시', (tester) async {
-    final h = await _open(tester, dataset: Dataset.dev);
-    expect(find.text('예시반'), findsOneWidget);
-    expect(find.text('예시 별님'), findsOneWidget);
-    expect(find.byType(ExampleTag), findsOneWidget);
-    await _hold(tester, 600);
-    expect(h.repo.measurementsOf('ex_resident').length, 1);
-  });
 
   testWidgets('openFor · toggle · close (다른 화면이 쓰는 API)', (tester) async {
     final h = await _open(tester);
@@ -417,9 +289,10 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('qt-nurse-call')));
     await tester.tap(find.byKey(const Key('qt-nurse-call')));
     await _settle(tester);
-    expect(find.text('간호 선생님 호출'), findsOneWidget);
-    // 이유 없이는 못 보낸다
-    expect(tester.widget<DsButton>(find.byKey(const Key('nurse-call-send'))).onPressed, isNull);
+    expect(find.text('간호 선생님을 호출할까요?'), findsOneWidget, reason: '누르면 바로 가지 않고 확인 창');
+    expect(find.byType(Dialog), findsOneWidget, reason: '호출 취소처럼 가운데 동의 팝업');
+    // 이유는 골라도 되고 안 골라도 된다
+    expect(tester.widget<DsButton>(find.byKey(const Key('nurse-call-send'))).onPressed, isNotNull);
     await tester.tap(find.text('기침·콧물'));
     await tester.enterText(find.byKey(const Key('nurse-call-memo')), '밤새 기침했어요');
     await tester.pump();
@@ -434,6 +307,19 @@ void main() {
     final entry = h.repo.archiveEntriesOf(minjun).firstWhere((e) => e.kindLabel == '간호사 호출');
     expect(entry.body, contains('밤새 기침했어요'));
     expect(find.text('간호 선생님께 호출했어요 · 별님카드에 남겼어요'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+
+    // 호출 중: 버튼이 "호출 중" → 다시 누르면 취소 확인 → [호출 취소]
+    expect(find.textContaining('간호쌤 호출 중'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('qt-nurse-call')));
+    await _settle(tester);
+    expect(find.text('간호 선생님 호출을 취소할까요?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nurse-call-cancel-confirm')));
+    await _settle(tester);
+    expect(h.repo.callById(call.id).isCanceled, isTrue, reason: '지우지 않고 취소됨으로 남는다');
+    expect(h.repo.openCallOf(minjun), isNull);
+    expect(h.repo.archiveEntriesOf(minjun).any((e) => e.kindLabel == '간호사 호출 취소'), isTrue);
+    expect(find.text('간호쌤 호출'), findsOneWidget, reason: '버튼이 원래대로');
     await tester.pump(const Duration(seconds: 3));
   });
 }

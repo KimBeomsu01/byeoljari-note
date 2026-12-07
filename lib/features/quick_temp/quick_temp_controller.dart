@@ -23,8 +23,12 @@ class QuickTempState {
     required this.level,
     required this.value,
     this.recorded,
+    this.replaceEntryId,
   });
   final bool open;
+
+  /// 글의 [재측정하기]로 열었으면 그 글. 기록하면 그 글을 새 값 · 새 시각으로 덮어쓴다.
+  final String? replaceEntryId;
   final String? classId;
 
   /// 별님 다이얼 위치. 반 단계에서도 자리는 남는다 (선택은 [level]로 본다).
@@ -45,8 +49,10 @@ class QuickTempState {
     int? value,
     SaveResult? recorded,
     bool clearRecorded = false,
+    bool clearReplace = false,
   }) =>
       QuickTempState(
+        replaceEntryId: clearReplace ? null : replaceEntryId,
         open: open ?? this.open,
         classId: classId ?? this.classId,
         residentId: residentId ?? this.residentId,
@@ -139,12 +145,14 @@ class QuickTempController extends Notifier<QuickTempState> {
   void toggle() => state.open ? close() : state = state.copyWith(open: true);
 
   /// 닫으면 방금 기록 시트는 사라진다 (값과 선택은 남는다).
-  void close() => state = state.copyWith(open: false, clearRecorded: true);
+  void close() => state = state.copyWith(open: false, clearRecorded: true, clearReplace: true);
 
   /// 다른 화면에서 별님을 지정해 연다 (인수인계 "재측정하기" 등).
-  void openFor(String residentId) {
+  /// [replaceEntryId]: 그 체온 글을 다시 잰 값으로 덮어쓴다.
+  void openFor(String residentId, {String? replaceEntryId}) {
     final r = _repo.resident(residentId);
     state = QuickTempState(
+      replaceEntryId: replaceEntryId,
       open: true,
       classId: r.classId,
       residentId: r.id,
@@ -238,8 +246,9 @@ class QuickTempController extends Notifier<QuickTempState> {
     final v = view();
     final r = v.selected;
     if (r == null || !v.canMeasure) return null;
-    final result = _repo.saveMeasurement(residentId: r.id, value: state.value, by: _me, at: _now());
-    state = state.copyWith(recorded: result);
+    final result = _repo.saveMeasurement(
+        residentId: r.id, value: state.value, by: _me, at: _now(), replaceEntryId: state.replaceEntryId);
+    state = state.copyWith(recorded: result, clearReplace: true);
     return result;
   }
 

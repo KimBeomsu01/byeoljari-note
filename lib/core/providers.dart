@@ -12,7 +12,6 @@ final screenKindProvider = Provider<String>((ref) => 'mobile');
 /// 주소 → 화면 종류: `/doctor` 의료진 협진 포털, `/pc` 오피스 웹(PC), 그 밖 모바일.
 String screenKindOf(String path) {
   bool under(String p) => path == p || path.startsWith('$p/');
-  if (under('/doctor')) return 'doctor';
   if (under('/pc')) return 'pc';
   return 'mobile';
 }
@@ -22,3 +21,16 @@ final currentUserProvider = StateProvider<String>((ref) => ref.read(repoProvider
 
 /// 시계 (실제 시각).
 final clockProvider = Provider<DateTime Function()>((ref) => ref.read(repoProvider).now);
+
+/// 회원 관리 (관리자 페이지): 가입 신청 목록 · 승인 · 거절 · 관리자 페이지 권한. 서버 연결 앱에서만 채운다.
+class MemberApi {
+  const MemberApi({required this.list, required this.update});
+
+  /// 모든 회원: {id, name, status(pending · approved · rejected), admin, classIds, createdAt}.
+  final Future<List<Map<String, dynamic>>> Function() list;
+
+  /// 상태 · 관리자 권한 바꾸기. 바뀐 회원을 돌려준다.
+  final Future<Map<String, dynamic>> Function(String id, {String? status, bool? admin}) update;
+}
+
+final memberApiProvider = Provider<MemberApi?>((ref) => null);

@@ -9,9 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/repository.dart';
-import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
+import '../handover/handover_cards.dart';
 import 'case_ui.dart';
 
 Case? _caseOrNull(InMemoryRepository repo, String id) {
@@ -29,35 +29,11 @@ String _noticeContext(InMemoryRepository repo, AppNotice n) {
   return '${repo.classOf(c.classId).name} ${repo.resident(c.residentId).name} · ${caseBadge(c)}';
 }
 
-/// 알림 한 줄의 "누구": "은하수자리 이서준".
-String _noticeWho(InMemoryRepository repo, AppNotice n) {
-  final c = _caseOrNull(repo, n.caseId);
-  if (c == null) return '';
-  return '${repo.classOf(c.classId).name} ${repo.resident(c.residentId).name}';
-}
-
-/// 🔔 목록 시트. 진행 중인 건 위, 끝난 건 아래 (따로 묶음).
+// 🔔 목록 시트: 내가 [확인했어요]를 눌러야 하는 "확인해 주세요" 글만.
 Future<void> showNoticeCenter(BuildContext context, WidgetRef ref) {
   final repo = ref.read(repoProvider);
   final me = ref.read(currentUserProvider);
-  final all = repo.noticesFor(me);
-  bool open(AppNotice n) => _caseOrNull(repo, n.caseId)?.isOpen ?? false;
-  final active = all.where(open).toList();
-  final done = all.where((n) => !open(n)).toList();
   repo.markNoticesSeen(me, ref.read(clockProvider)());
-  Widget row(BuildContext sheet, AppNotice n, bool isOpen) => Padding(
-    padding: const EdgeInsets.only(bottom: Gap.s),
-    child: _NoticeRow(
-      notice: n,
-      who: _noticeWho(repo, n),
-      caseItem: _caseOrNull(repo, n.caseId),
-      closed: !isOpen,
-      onTap: () {
-        Navigator.pop(sheet);
-        openCaseDetail(context, n.caseId);
-      },
-    ),
-  );
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -66,109 +42,64 @@ Future<void> showNoticeCenter(BuildContext context, WidgetRef ref) {
     builder: (sheet) => FractionallySizedBox(
       heightFactor: 0.85,
       child: SafeArea(
-        child: ListView(
+        child: Consumer(builder: (context, ref, _) {
+          // 확인해 주세요: 같은 반 선생님이 올린 글 중 내가 아직 확인 안 한 것. 누르면 바로 반영된다.
+          final confirms = ref.watch(repoProvider).pendingConfirmsFor(me);
+          return ListView(
           padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.xl),
           children: [
             const Text(
               '알림',
               style: TextStyle(fontSize: T.headline, fontWeight: FontWeight.w800),
             ),
-            if (all.isEmpty) const EmptyNote('받은 알림이 없어요'),
-            if (active.isNotEmpty) ...[
-              SectionTitle('진행 중', count: active.length),
-              for (final n in active) row(sheet, n, true),
+            if (confirms.isNotEmpty) ...[
+              SectionTitle('확인해 주세요', count: confirms.length),
+              for (final e in confirms) Padding(padding: const EdgeInsets.only(bottom: Gap.s), child: _ConfirmRow(entryId: e.id)),
             ],
-            if (done.isNotEmpty) ...[
-              SectionTitle('끝난 건', count: done.length),
-              for (final n in done) row(sheet, n, false),
-            ],
+            if (confirms.isEmpty) const EmptyNote('받은 알림이 없어요'),
           ],
-        ),
+        );
+        }),
       ),
     ),
   );
 }
 
-/// 알림 한 줄 (높이 72 이상): [중요] 제목 / 누구 + 긴급·이상 대응 / 내용 / 시각.
-class _NoticeRow extends StatelessWidget {
-  const _NoticeRow({
-    required this.notice,
-    required this.who,
-    required this.caseItem,
-    required this.closed,
-    required this.onTap,
-  });
-  final AppNotice notice;
-  final String who;
-  final Case? caseItem;
-  final bool closed;
-  final VoidCallback onTap;
+/// "확인해 주세요" 한 줄: 반 · 별님 · 쓴 사람 · 내용 + [확인했어요] (노란 느낌표). 버튼만 누를 수 있고 줄을 눌러 글로 들어가지 않는다.
+class _ConfirmRow extends ConsumerWidget {
+  const _ConfirmRow({required this.entryId});
+  final String entryId;
 
   @override
-  Widget build(BuildContext context) {
-    final n = notice;
-    final danger = stageColors[Stage.danger]!;
-    final c = caseItem;
-    return Semantics(
-      button: true,
-      child: InfoCard(
-        accent: n.important && !closed ? danger.ink : null,
-        background: closed ? paper : surface,
-        onTap: onTap,
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.m, Gap.m),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 72 - Gap.m * 2),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: Gap.s,
-                      runSpacing: Gap.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (n.important) StatusPill('중요', color: danger.ink, filled: true),
-                        if (closed) const StatusPill('끝난 건', color: inkSub),
-                        Text(
-                          n.title,
-                          style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w800, color: inkMain),
-                        ),
-                      ],
-                    ),
-                    if (who.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        who,
-                        style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w700, color: inkMain),
-                      ),
-                    ],
-                    if (c != null)
-                      Text(
-                        caseBadge(c),
-                        style: TextStyle(fontSize: T.caption, fontWeight: FontWeight.w800, color: caseColors(c).ink),
-                      ),
-                    Text(
-                      n.body,
-                      style: const TextStyle(fontSize: T.body, color: inkMain),
-                    ),
-                    Text(
-                      hm(n.at),
-                      style: const TextStyle(fontSize: T.caption, color: inkSub),
-                    ),
-                  ],
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.chevron_right, size: 28, color: inkSub),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.watch(repoProvider);
+    final me = ref.watch(currentUserProvider);
+    final e = repo.entry(entryId);
+    final r = e.residentId == null ? null : repo.resident(e.residentId!);
+    final cls = e.classId == null ? null : repo.classOf(e.classId!);
+    return InfoCard(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.m, Gap.m),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              [cls?.name, if (r != null) '${r.name} 별님'].whereType<String>().join(' · '),
+              style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w800, color: inkMain),
+            ),
+            Text(e.body ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: T.body, color: inkMain)),
+            Text('${repo.staff(e.authorId).displayName} · ${hm(e.createdAt)}', style: const TextStyle(fontSize: T.caption, color: inkSub)),
+          ]),
         ),
-      ),
+        const SizedBox(width: Gap.s),
+        Stack(clipBehavior: Clip.none, children: [
+          FilledButton(
+            key: ValueKey('notice-confirm-$entryId'),
+            onPressed: () => repo.confirm(entryId, me),
+            child: const Text('확인했어요'),
+          ),
+          const Positioned(top: -6, right: -6, child: ConfirmMark()),
+        ]),
+      ]),
     );
   }
 }
@@ -185,6 +116,7 @@ class NoticeBannerHost extends ConsumerStatefulWidget {
 }
 
 class _NoticeBannerHostState extends ConsumerState<NoticeBannerHost> {
+  static const _noBanners = true;
   /// 사람마다 이미 배너로 띄웠거나 건너뛴 알림.
   final Map<String, Set<String>> _handled = {};
   OverlayEntry? _entry;
@@ -224,6 +156,8 @@ class _NoticeBannerHostState extends ConsumerState<NoticeBannerHost> {
   }
 
   void _check() {
+    // 이상 · 긴급 알림은 없다 (앱은 체온을 판정하지 않는다). 위에서 내려오는 알림은 띄우지 않는다.
+    if (_noBanners) return;
     final repo = ref.read(repoProvider);
     final me = ref.read(currentUserProvider);
     final handled = _handled.putIfAbsent(me, () => {});
@@ -261,7 +195,6 @@ class _NoticeBannerHostState extends ConsumerState<NoticeBannerHost> {
         contextLine: _noticeContext(repo, n),
         onOpen: () {
           if (_entry == entry) _removeBanner();
-          if (mounted) openCaseDetail(context, n.caseId);
         },
         onDismissed: () {
           if (_entry == entry) _removeBanner();

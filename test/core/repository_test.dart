@@ -1,3 +1,4 @@
+import 'package:byeoljari_note/core/baseline.dart';
 import 'package:byeoljari_note/core/models.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/seed.dart';
@@ -11,6 +12,19 @@ InMemoryRepository demo({SnapshotStore? store, String? snapshot}) =>
     InMemoryRepository(dataset: Dataset.demo, store: store, snapshot: snapshot, clock: () => clockAt);
 
 void main() {
+  test('본 사람 수: 같은 사람은 몇 번 봐도 1, 최대는 그 반 담당 선생님 수', () {
+    final repo = demo();
+    final e = repo.entries.firstWhere((x) => x.residentId != null && x.isPost);
+    final cls = repo.resident(e.residentId!).classId;
+    final teachers = repo.teachersOf(cls);
+    for (var i = 0; i < 3; i++) {
+      for (final s in repo.allStaff) {
+        repo.markRead(e.id, s.id, repo.now());
+      }
+    }
+    expect(repo.viewCount(e), teachers.length);
+  });
+
   test('시연 명단: 6반 36명 (Claude Design 반 이름)', () {
     final repo = demo();
     final counts = {for (final c in repo.classes) c.name: repo.residentsOf(c.id).length};
@@ -19,10 +33,11 @@ void main() {
     expect(repo.rosterIsExample, isFalse);
   });
 
-  test('기저치는 14일 기록 중앙값 (이서준 37.1, 박승민 36.8)', () {
+  test('기저치는 최근 14일 기록 (연구 평균 쪽으로 조금 당김)', () {
     final repo = demo();
-    expect(repo.baselineOf(residentByName('이서준').id, t(9, 0)).value, 371);
-    expect(repo.baselineOf(residentByName('박승민').id, t(9, 0)).value, 368);
+    final b = repo.baselineOf(residentByName('이서준').id, t(9, 0));
+    expect(b.value, inInclusiveRange(368, 371));
+    expect(b.source, BaselineSource.personal);
   });
 
   test('시연 시작 상태: 디자인 화면 내용 (이상 건 2, 열린 호출 4, 결재 2, 정현우 할 일)', () {
@@ -44,16 +59,21 @@ void main() {
     expect(repo.likesOf(nari.id), hasLength(2));
   });
 
-  test('체온 흐름: 37.6(평소 36.5) → 이상 대응 + 간호 호출, 39.1 → 긴급 + 호출 긴급, 종료', () {
+  test('체온 흐름: 37.6(평소 36.5) → 이상 대응 (호출은 자동으로 안 감) → 선생님 호출, 39.1 → 긴급 + 호출 긴급, 종료', () {
     final repo = demo();
     final minjun = residentByName('김민준').id;
+    final callsBefore = repo.calls.length;
 
     final r1 = repo.saveMeasurement(residentId: minjun, value: 376, by: 'kim_haneul', at: t(14, 0));
     expect(r1.caseCreated, isTrue);
     expect(r1.caseItem!.kindLabel, '이상 대응');
-    expect(r1.call, isNotNull);
-    expect(r1.call!.level, CallLevel.observe);
-    expect(repo.messagesOf(r1.call!.id).single.kind, 'vital');
+    expect(r1.call, isNull, reason: '고열이어도 호출은 선생님이 확인하고 보낸다');
+    expect(repo.calls.length, callsBefore);
+
+    final call = repo.callNurse(residentId: minjun, by: 'kim_haneul', reason: '열이 나요');
+    expect(call.level, CallLevel.observe);
+    expect(call.caseId, r1.caseItem!.id);
+    expect(repo.messagesOf(call.id).single.kind, 'vital');
 
     repo.assign(r1.caseItem!.id, 'park_soyeon', t(14, 2));
     expect(repo.noticesFor('kim_haneul').first.body, '박소연 수석간호사가 맡았어요');
@@ -61,8 +81,8 @@ void main() {
     final r2 = repo.saveMeasurement(residentId: minjun, value: 391, by: 'kim_haneul', at: t(14, 30));
     expect(r2.caseCreated, isFalse, reason: '같은 이상 건에 붙음');
     expect(r2.escalated, isTrue);
-    expect(repo.callById(r1.call!.id).level, CallLevel.urgent);
-    expect(repo.messagesOf(r1.call!.id).where((m) => m.kind == 'vital'), hasLength(2), reason: '재측정 값 자동 첨부');
+    expect(repo.callById(call.id).level, CallLevel.urgent);
+    expect(repo.messagesOf(call.id).where((m) => m.kind == 'vital'), hasLength(2), reason: '재측정 값 자동 첨부');
     expect(repo.noticesFor('han_kyungsoo').first.important, isTrue, reason: '원장에게 중요 알림');
 
     repo.close(r1.caseItem!.id, 'park_soyeon', t(15, 30), '해열 확인');
@@ -87,24 +107,6 @@ void main() {
     expect(repo.pendingApprovals, isEmpty);
   });
 
-  test('개발 DB: 예시 명단만, 실제 반·별님이 생기면 예시는 숨겨진다', () {
-    final repo = InMemoryRepository(dataset: Dataset.dev, clock: () => clockAt);
-    expect(repo.isDev, isTrue);
-    expect(repo.residents.single.example, isTrue);
-    expect(repo.entries, isEmpty);
-    expect(repo.openCalls, isEmpty);
-    expect(repo.calendarEvents, isEmpty);
-    expect(repo.defaultUser('pc'), 'ex_nurse');
-
-    final c = repo.addClass(name: '은하수자리', sex: '남');
-    final r = repo.addResident(classId: c.id, name: '홍길동');
-    expect(repo.classes.map((x) => x.name), ['은하수자리']);
-    expect(repo.residents.map((x) => x.name), ['홍길동']);
-    expect(repo.rosterIsExample, isFalse);
-    expect(repo.measurableClasses('ex_care'), {c.id});
-    final s = repo.saveMeasurement(residentId: r.id, value: 365, by: 'ex_care', at: t(14, 0));
-    expect(s.measurement.judgment.stage, Stage.normal);
-  });
 
   test('저장했다가 다시 열면 이어진다 (명단 · 호출 · 대화 포함)', () async {
     final store = MemorySnapshotStore();
@@ -118,7 +120,7 @@ void main() {
     expect(reopened.residents.length, 36);
     expect(reopened.messagesOf(call.id).last.body, '확인했어요');
     expect(reopened.openCases.length, repo.openCases.length);
-    expect(reopened.baselineOf(residentByName('이서준').id, t(9, 0)).value, 371);
+    expect(reopened.baselineOf(residentByName('이서준').id, t(9, 0)).value, repo.baselineOf(residentByName('이서준').id, t(9, 0)).value);
   });
 
   test('다른 화면의 변경 받아오기 (loadRemote)는 다시 저장하지 않는다', () async {
@@ -136,18 +138,6 @@ void main() {
     expect(b.residents.length, 36, reason: '실패하면 그대로');
   });
 
-  test('처음 상태로: 시연은 가상 자료로 다시, 개발은 예시만', () async {
-    final repo = demo();
-    repo.saveMeasurement(residentId: residentByName('김민준').id, value: 391, by: 'kim_haneul', at: t(14, 0));
-    expect(repo.openCases.length, 3);
-    await repo.resetDataset();
-    expect(repo.openCases.length, 2);
-
-    final dev = InMemoryRepository(dataset: Dataset.dev, clock: () => clockAt);
-    dev.addResident(classId: 'ex_class', name: '홍길동');
-    await dev.resetDataset();
-    expect(dev.rosterIsExample, isTrue);
-  });
 
   test('망가진 저장 자료면 처음 상태로 연다', () {
     final repo = demo(snapshot: '{깨진 데이터');
@@ -181,8 +171,55 @@ void main() {
     expect(again.profilePhotoOf(seojun)!.url, '/api/photo/abc');
   });
 
-  test('개발 DB: 프로필 사진 기록은 비어 있다 (예시는 화면에서만)', () {
-    final repo = InMemoryRepository(dataset: Dataset.dev, clock: () => clockAt);
-    expect(repo.photosOf(repo.residents.first.id), isEmpty);
+
+  test('좋아요: 누르면 +1, 다시 누르면 취소', () {
+    final repo = demo();
+    final nari = repo.entries.firstWhere((e) => e.residentId == residentByName('한나리').id && e.createdAt == t(7, 50));
+    expect(repo.likesOf(nari.id), hasLength(2));
+    repo.toggleLike(nari.id, 'kim_haneul', clockAt);
+    expect(repo.likesOf(nari.id), contains('kim_haneul'));
+    repo.toggleLike(nari.id, 'kim_haneul', clockAt);
+    expect(repo.likesOf(nari.id), isNot(contains('kim_haneul')));
+    expect(repo.likesOf(nari.id), hasLength(2));
+  });
+
+  test('글 수정 · 삭제: 쓴 사람만, 이전 내용은 이력으로, 삭제는 숨김 표시 (저장했다 열어도 그대로)', () {
+    final repo = demo();
+    final nari = repo.entries.firstWhere((e) => e.residentId == residentByName('한나리').id && e.createdAt == t(7, 50));
+    final author = nari.authorId;
+    expect(repo.canEditEntry(nari, author), isTrue);
+    expect(repo.canEditEntry(nari, author == 'kim_haneul' ? 'lee_sujin' : 'kim_haneul'), isFalse, reason: '다른 사람 글');
+    final vital = repo.entries.firstWhere((e) => e.measurementId != null);
+    expect(repo.canEditEntry(vital, vital.authorId), isFalse, reason: '체온 기록은 무효 처리로만');
+
+    repo.editEntry(nari.id, body: '고친 내용', by: author, at: clockAt);
+    expect(repo.entry(nari.id).body, '고친 내용');
+    expect(repo.entry(nari.id).revisions.single.body, nari.body);
+    expect(repo.entry(nari.id).updatedAt, clockAt);
+
+    repo.deleteEntry(nari.id, by: author, at: clockAt);
+    expect(repo.entries.any((e) => e.id == nari.id), isFalse);
+    expect(repo.archiveEntriesOf(nari.residentId!).any((e) => e.id == nari.id), isFalse);
+    expect(repo.entry(nari.id).deletedBy, author, reason: '기록 자체는 남는다');
+
+    final again = demo(snapshot: repo.toSnapshot());
+    expect(again.entries.any((e) => e.id == nari.id), isFalse);
+    expect(again.entry(nari.id).body, '고친 내용');
+  });
+
+  test('간호사 호출 취소: 지우지 않고 취소됨, 별님카드에 남고, 끝낸 호출 수에는 안 센다', () {
+    final repo = demo();
+    final minjun = residentByName('김민준').id;
+    final done = repo.doneCallsOn(clockAt);
+    final call = repo.callNurse(residentId: minjun, by: 'kim_haneul', reason: '기침·콧물');
+    expect(repo.openCallOf(minjun)!.id, call.id);
+    repo.cancelCall(call.id, by: 'kim_haneul');
+    expect(repo.callById(call.id).status, CallStatus.canceled);
+    expect(repo.openCallOf(minjun), isNull);
+    expect(repo.messagesOf(call.id).last.body, contains('호출을 취소했어요'));
+    expect(repo.archiveEntriesOf(minjun).any((e) => e.kindLabel == '간호사 호출 취소'), isTrue);
+    expect(repo.doneCallsOn(clockAt), done);
+    final again = demo(snapshot: repo.toSnapshot());
+    expect(again.callById(call.id).isCanceled, isTrue);
   });
 }

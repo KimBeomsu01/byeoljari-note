@@ -1,0 +1,286 @@
+part of 'server.dart';
+
+// 회원 계정 (운영 DB 하나). 선생님이 직접 가입하고, 관리자가 승인하면 로그인할 수 있다.
+// - 운영 DB 이름: APP_MAIN_DB (기본 byeoljari_main). 없으면 서버가 만든다.
+// - 처음 관리자 계정: 아이디 admin, 비밀번호 APP_ADMIN_PASSWORD (backend/.env, 저장소에 두지 않음).
+// - 비밀번호는 PBKDF2-SHA256(무작위 소금, 12만 번)으로만 저장한다.
+// - 관리자 페이지(/pc) 로그인은 admin 표시가 있는 계정만. 관리자가 다른 계정에 켜고 끌 수 있다.
+
+Connection? mainDb;
+
+/// 회원 한 명 (비밀번호 빼고).
+typedef Member = ({String id, String name, String status, bool admin, List<String> classIds, DateTime createdAt});
+
+final _memberId = RegExp(r'^[A-Za-z0-9_.-]{3,20}$');
+final _dbName = RegExp(r'^[a-z_][a-z0-9_]{0,40}$');
+
+/// 운영 DB를 열고(없으면 만들고) 회원 표 · 첫 관리자 계정을 준비한다.
+Future<void> openMainDb(Map<String, String> env) async {
+  final name = env['APP_MAIN_DB'] ?? 'byeoljari_main';
+  if (!_dbName.hasMatch(name)) throw StateError('APP_MAIN_DB 이름이 올바르지 않아요.');
+  Endpoint at(String database) => Endpoint(
+        host: env['POSTGRES_HOST']!,
+        database: database,
+        username: 'postgres',
+        password: env['POSTGRES_PASSWORD']!,
+      );
+  const settings = ConnectionSettings(sslMode: SslMode.disable);
+  final admin = await Connection.open(at('postgres'), settings: settings);
+  try {
+    final exists = await admin.execute(Sql.named('SELECT 1 FROM pg_database WHERE datname=@n'), parameters: {'n': name});
+    if (exists.isEmpty) await admin.execute('CREATE DATABASE "$name"');
+  } finally {
+    await admin.close();
+  }
+  final db = await Connection.open(at(name), settings: settings);
+  await prepareDb(db);
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS byeoljari_new2.app_user (
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      salt text NOT NULL,
+      hash text NOT NULL,
+      status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      admin boolean NOT NULL DEFAULT false,
+      class_ids jsonb NOT NULL DEFAULT '[]',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      decided_at timestamptz,
+      decided_by text
+    )
+  ''');
+  final adminPassword = env['APP_ADMIN_PASSWORD'];
+  if (adminPassword != null && adminPassword.isNotEmpty) {
+    final (salt, hash) = hashPassword(adminPassword);
+    await db.execute(
+      Sql.named('''
+        INSERT INTO byeoljari_new2.app_user (id,name,salt,hash,status,admin,decided_at,decided_by)
+        VALUES ('admin','관리자',@salt,@hash,'approved',true,now(),'system')
+        ON CONFLICT (id) DO UPDATE SET salt=EXCLUDED.salt, hash=EXCLUDED.hash
+      '''),
+      parameters: {'salt': salt, 'hash': hash},
+    );
+  }
+  mainDb = db;
+}
+
+// ── 비밀번호
+
+const _iterations = 120000;
+
+(String salt, String hash) hashPassword(String password, [String? salt]) {
+  final s = salt ?? base64UrlEncode(List.generate(16, (_) => random.nextInt(256)));
+  return (s, base64UrlEncode(_pbkdf2(utf8.encode(keyboardPassword(password)), utf8.encode(s), _iterations)));
+}
+
+List<int> _pbkdf2(List<int> password, List<int> salt, int iterations) {
+  final hmac = Hmac(sha256, password);
+  var u = hmac.convert([...salt, 0, 0, 0, 1]).bytes;
+  final out = List<int>.from(u);
+  for (var i = 1; i < iterations; i++) {
+    u = hmac.convert(u).bytes;
+    for (var j = 0; j < out.length; j++) {
+      out[j] ^= u[j];
+    }
+  }
+  return out;
+}
+
+bool _sameBytes(String a, String b) {
+  if (a.length != b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) {
+    diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return diff == 0;
+}
+
+Member _member(Map<String, dynamic> row) => (
+      id: row['id'] as String,
+      name: row['name'] as String,
+      status: row['status'] as String,
+      admin: row['admin'] as bool,
+      classIds: [for (final c in (row['class_ids'] as List? ?? const [])) c as String],
+      createdAt: row['created_at'] as DateTime,
+    );
+
+Future<Member?> findMember(String id) async {
+  final db = mainDb;
+  if (db == null) return null;
+  final rows = await db.execute(
+    Sql.named('SELECT id,name,status,admin,class_ids,created_at FROM byeoljari_new2.app_user WHERE id=@id'),
+    parameters: {'id': id},
+  );
+  return rows.isEmpty ? null : _member(rows.single.toColumnMap());
+}
+
+Map<String, Object?> memberJson(Member m) => {
+      'id': m.id,
+      'name': m.name,
+      'status': m.status,
+      'admin': m.admin,
+      'classIds': m.classIds,
+      'createdAt': m.createdAt.toIso8601String(),
+    };
+
+/// 회원 로그인. 성공하면 null, 아니면 [상태코드, 안내].
+Future<(int, String)?> checkMemberLogin(String id, Object? password, String screen) async {
+  final db = mainDb;
+  if (db == null || password is! String) return (401, '아이디와 비밀번호를 확인해 주세요.');
+  final rows = await db.execute(
+    Sql.named('SELECT salt,hash,status,admin FROM byeoljari_new2.app_user WHERE id=@id'),
+    parameters: {'id': id},
+  );
+  if (rows.isEmpty) return (401, '아이디와 비밀번호를 확인해 주세요.');
+  final row = rows.single.toColumnMap();
+  final (_, hash) = hashPassword(password, row['salt'] as String);
+  if (!_sameBytes(hash, row['hash'] as String)) return (401, '아이디와 비밀번호를 확인해 주세요.');
+  if (row['status'] == 'pending') return (403, '가입 승인을 기다리고 있어요. 관리자가 승인하면 로그인할 수 있어요.');
+  if (row['status'] == 'rejected') return (403, '가입이 승인되지 않았어요. 관리자에게 물어봐 주세요.');
+  if (screen == 'doctor') return (403, '의료진 협진 포털은 의료진 계정으로만 로그인할 수 있어요.');
+  if (screen == 'pc' && row['admin'] != true) return (403, '관리자 페이지 권한이 없는 계정이에요. 관리자에게 권한을 받아 주세요.');
+  return null;
+}
+
+/// 가입 신청 (로그인 없이). 관리자가 승인해야 로그인된다.
+Future<void> handleSignup(HttpRequest req) async {
+  final db = mainDb;
+  final res = req.response;
+  if (db == null) {
+    json(res, 404, {'error': '가입을 받지 않는 서버예요.'});
+    return;
+  }
+  final body = await readJson(req);
+  final id = (body['id'] as String? ?? '').trim();
+  final name = (body['name'] as String? ?? '').trim();
+  final password = body['password'] as String? ?? '';
+  final classIds = [for (final c in (body['classIds'] as List? ?? const [])) if (c is String && c.length <= 60) c];
+  if (!_memberId.hasMatch(id)) {
+    json(res, 400, {'error': '아이디는 영문 · 숫자 3~20자로 적어 주세요.'});
+    return;
+  }
+  if (name.isEmpty || name.length > 20) {
+    json(res, 400, {'error': '이름을 적어 주세요 (20자까지).'});
+    return;
+  }
+  if (password.length < 4 || password.length > 64) {
+    json(res, 400, {'error': '비밀번호는 4자 이상으로 적어 주세요.'});
+    return;
+  }
+  if (accounts.containsKey(id)) {
+    json(res, 409, {'error': '이미 쓰고 있는 아이디예요.'});
+    return;
+  }
+  final (salt, hash) = hashPassword(password);
+  final added = await db.execute(
+    Sql.named('''
+      INSERT INTO byeoljari_new2.app_user (id,name,salt,hash,class_ids) VALUES (@id,@name,@salt,@hash,@classes::jsonb)
+      ON CONFLICT DO NOTHING RETURNING id
+    '''),
+    parameters: {'id': id, 'name': name, 'salt': salt, 'hash': hash, 'classes': jsonEncode(classIds.take(20).toList())},
+  );
+  if (added.isEmpty) {
+    json(res, 409, {'error': '이미 쓰고 있는 아이디예요.'});
+    return;
+  }
+  json(res, 200, {'ok': true});
+}
+
+/// 가입 화면의 반 고르기 (로그인 없이): 운영 DB의 반 이름만.
+Future<void> handleSignupClasses(HttpRequest req) async {
+  final db = mainDb;
+  if (db == null) {
+    json(req.response, 200, {'classes': []});
+    return;
+  }
+  final rows = await db.execute("SELECT state->'roster'->'classes' FROM byeoljari_new2.snapshot WHERE id=1");
+  final list = rows.isEmpty ? null : rows.single[0];
+  json(req.response, 200, {
+    'classes': [
+      if (list is List)
+        for (final c in list)
+          if (c is Map && c['example'] != true && c['archivedAt'] == null) {'id': c['id'], 'name': c['name']}
+    ],
+  });
+}
+
+/// 관리자: 회원 목록 · 승인 · 거절 · 관리자 페이지 권한. 요청할 때마다 관리자인지 DB에서 다시 본다.
+Future<void> handleUsers(HttpRequest req, String me) async {
+  final db = mainDb!;
+  final res = req.response;
+  final self = await findMember(me);
+  if (self == null || !self.admin || self.status != 'approved') {
+    json(res, 403, {'error': '관리자만 할 수 있어요.'});
+    return;
+  }
+  if (req.method == 'GET') {
+    final rows = await db.execute(
+      'SELECT id,name,status,admin,class_ids,created_at FROM byeoljari_new2.app_user ORDER BY created_at',
+    );
+    json(res, 200, {
+      'users': [for (final r in rows) memberJson(_member(r.toColumnMap()))],
+    });
+    return;
+  }
+  if (req.method != 'POST') {
+    json(res, 404, {'error': '요청을 찾을 수 없어요.'});
+    return;
+  }
+  final body = await readJson(req);
+  final id = body['id'];
+  final target = id is String ? await findMember(id) : null;
+  if (target == null) {
+    json(res, 404, {'error': '그런 계정이 없어요.'});
+    return;
+  }
+  final status = body['status'];
+  final adminFlag = body['admin'];
+  if (target.id == me && (adminFlag == false || (status != null && status != 'approved'))) {
+    json(res, 400, {'error': '내 계정의 관리자 권한은 끌 수 없어요.'});
+    return;
+  }
+  if (status != null && !const {'approved', 'rejected', 'pending'}.contains(status)) {
+    json(res, 400, {'error': '상태를 확인해 주세요.'});
+    return;
+  }
+  await db.execute(
+    Sql.named('''
+      UPDATE byeoljari_new2.app_user SET
+        status = COALESCE(@status::text, status),
+        admin = COALESCE(@admin::boolean, admin),
+        decided_at = CASE WHEN @status::text IS NULL THEN decided_at ELSE now() END,
+        decided_by = CASE WHEN @status::text IS NULL THEN decided_by ELSE @me END
+      WHERE id=@id
+    '''),
+    parameters: {
+      'id': target.id,
+      'status': status as String?,
+      'admin': adminFlag is bool ? adminFlag : null,
+      'me': me,
+    },
+  );
+  json(res, 200, {'user': memberJson((await findMember(target.id))!)});
+}
+
+// ── 한글 비밀번호: 브라우저는 비밀번호 칸에서 한글 입력(IME)을 막는다.
+// "가나1234"를 치면 영문 자판 그대로 "rksk1234"가 들어오므로, 한글은 두벌식 자판 글쇠로 바꿔서 비교 · 저장한다.
+const _cho = ['r', 'R', 's', 'e', 'E', 'f', 'a', 'q', 'Q', 't', 'T', 'd', 'w', 'W', 'c', 'z', 'x', 'v', 'g'];
+const _jung = ['k', 'o', 'i', 'O', 'j', 'p', 'u', 'P', 'h', 'hk', 'ho', 'hl', 'y', 'n', 'nj', 'np', 'nl', 'b', 'm', 'ml', 'l'];
+const _jong = ['', 'r', 'R', 'rt', 's', 'sw', 'sg', 'e', 'f', 'fr', 'fa', 'fq', 'ft', 'fx', 'fv', 'fg', 'a', 'q', 'qt', 't', 'T', 'd', 'w', 'c', 'z', 'x', 'v', 'g'];
+// 한글 낱자 (ㄱ U+3131 ~ ㅣ U+3163)
+const _jamo = ['r', 'R', 'rt', 's', 'sw', 'sg', 'e', 'E', 'f', 'fr', 'fa', 'fq', 'ft', 'fx', 'fv', 'fg', 'a', 'q', 'Q', 'qt', 't', 'T', 'd', 'w',
+  'W', 'c', 'z', 'x', 'v', 'g', 'k', 'o', 'i', 'O', 'j', 'p', 'u', 'P', 'h', 'hk', 'ho', 'hl', 'y', 'n', 'nj', 'np', 'nl', 'b', 'm', 'ml', 'l'];
+
+String keyboardPassword(String password) {
+  final out = StringBuffer();
+  for (final r in password.runes) {
+    if (r >= 0xAC00 && r <= 0xD7A3) {
+      final i = r - 0xAC00;
+      out..write(_cho[i ~/ 588])..write(_jung[(i % 588) ~/ 28])..write(_jong[i % 28]);
+    } else if (r >= 0x3131 && r <= 0x3163) {
+      out.write(_jamo[r - 0x3131]);
+    } else {
+      out.writeCharCode(r);
+    }
+  }
+  return out.toString();
+}

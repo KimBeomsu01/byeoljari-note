@@ -4,8 +4,10 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 
+part 'members.dart';
 part 'passkey.dart';
 
 /// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발) · 의료진 계정인지
@@ -35,17 +37,21 @@ Map<String, Account> parseAccounts(String? raw) {
       userName: name == null || name.isEmpty ? null : name,
     );
   }
-  if (out.isEmpty) throw StateError('backend/.env 에 APP_ACCOUNTS 를 적어 주세요 (아이디:DB이름:demo|dev[:doctor]).');
+  // 회원 계정(운영 DB)만 쓰는 서버면 테스트 계정이 없어도 된다.
   return out;
 }
-final sessions = <String, ({String login, DateTime expires})>{};
+/// 로그인 토큰 → 계정. member: 회원 계정(운영 DB), 아니면 .env 의 테스트 계정.
+final sessions = <String, ({String login, DateTime expires, bool member})>{};
 final random = Random.secure();
-const photoTypes = {'image/jpeg', 'image/png', 'image/webp'};
+/// 올릴 수 있는 파일: 별님 사진 · 복약 가이드의 사진과 PDF.
+const photoTypes = {'image/jpeg', 'image/png', 'image/webp', 'application/pdf'};
 const maxPhotoBytes = 5 * 1024 * 1024;
+const maxPdfBytes = 20 * 1024 * 1024;
 
 Future<void> main() async {
   final env = Platform.environment;
   accounts = parseAccounts(env['APP_ACCOUNTS']);
+  await openMainDb(env);
   final databases = <String, Connection>{};
   final byName = <String, Connection>{}; // 같은 DB를 쓰는 계정은 연결 하나를 같이 쓴다
   for (final account in accounts.entries) {
@@ -63,35 +69,39 @@ Future<void> main() async {
       ),
       settings: const ConnectionSettings(sslMode: SslMode.disable),
     );
-    await db.execute('CREATE SCHEMA IF NOT EXISTS byeoljari_new2');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS byeoljari_new2.snapshot (
-        id integer PRIMARY KEY CHECK (id = 1),
-        version integer NOT NULL DEFAULT 0,
-        state jsonb
-      )
-    ''');
-    await db.execute(
-      'INSERT INTO byeoljari_new2.snapshot (id) VALUES (1) ON CONFLICT DO NOTHING',
-    );
-    await createPasskeyTable(db);
-    // 별님 프로필 사진 파일. 누가·언제 올렸는지는 앱 상태(snapshot)에 있다.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS byeoljari_new2.photo (
-        id text PRIMARY KEY,
-        mime text NOT NULL,
-        bytes bytea NOT NULL,
-        created_at timestamptz NOT NULL DEFAULT now()
-      )
-    ''');
+    await prepareDb(db);
     databases[account.key] = db;
     byName[account.value.database] = db;
   }
   final server = await HttpServer.bind(InternetAddress.anyIPv4, 8080);
-  final password = env['APP_TEST_PASSWORD']!;
+  // 테스트 계정(APP_ACCOUNTS)이 없으면 쓰지 않는다. 비어 있으면 테스트 계정 로그인은 막는다.
+  final password = env['APP_TEST_PASSWORD'] ?? '';
   await for (final req in server) {
     unawaited(handle(req, databases, password));
   }
+}
+
+/// DB 하나에 앱 표(상태 · 패스키 · 사진)를 준비한다.
+Future<void> prepareDb(Connection db) async {
+  await db.execute('CREATE SCHEMA IF NOT EXISTS byeoljari_new2');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS byeoljari_new2.snapshot (
+      id integer PRIMARY KEY CHECK (id = 1),
+      version integer NOT NULL DEFAULT 0,
+      state jsonb
+    )
+  ''');
+  await db.execute('INSERT INTO byeoljari_new2.snapshot (id) VALUES (1) ON CONFLICT DO NOTHING');
+  await createPasskeyTable(db);
+  // 별님 프로필 사진 파일. 누가·언제 올렸는지는 앱 상태(snapshot)에 있다.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS byeoljari_new2.photo (
+      id text PRIMARY KEY,
+      mime text NOT NULL,
+      bytes bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  ''');
 }
 
 Future<Map<String, dynamic>> readJson(HttpRequest req) async {
@@ -133,7 +143,7 @@ Future<void> serveWeb(HttpRequest req) async {
   }
   final file = File(
     '/web/' +
-        (const {'/', '/pc', '/pc/', '/doctor', '/doctor/', '/login', '/login/'}.contains(path)
+        (const {'/', '/pc', '/pc/', '/login', '/login/'}.contains(path)
             ? 'index.html'
             : segments.join('/')),
   );
@@ -141,17 +151,55 @@ Future<void> serveWeb(HttpRequest req) async {
     req.response.statusCode = 404;
     return;
   }
-  req.response.headers.contentType = switch (file.path.split('.').last) {
+  final res = req.response;
+  final ext = file.path.split('.').last;
+  res.headers.contentType = switch (ext) {
     'html' => ContentType.html,
     'js' || 'mjs' => ContentType('application', 'javascript'),
     'wasm' => ContentType('application', 'wasm'),
     'json' => ContentType.json,
     'png' => ContentType('image', 'png'),
     'svg' => ContentType('image', 'svg+xml'),
+    'otf' || 'ttf' => ContentType('font', ext),
     _ => ContentType.binary,
   };
-  if (req.method == 'GET') await req.response.addStream(file.openRead());
+  // 웹어셈블리(skwasm) 여러 스레드로 빠르게 그리려면 이 두 줄이 필요하다 (모든 파일이 같은 주소라 막히는 것 없음).
+  res.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  res.headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+
+  // 다시 받을 필요가 없으면 304 (휴대폰이 같은 파일을 매번 받지 않게).
+  final stat = await file.stat();
+  final etag = '"${stat.modified.millisecondsSinceEpoch.toRadixString(36)}-${stat.size.toRadixString(36)}"';
+  res.headers.set('ETag', etag);
+  // 엔진(canvaskit) · pdf.js 는 빌드가 바뀌어도 그대로라 오래 둔다. 나머지는 바뀌었는지 묻고 쓴다.
+  final first = segments.isEmpty ? '' : segments.first;
+  res.headers.set(
+      'Cache-Control', const {'canvaskit', 'pdfjs'}.contains(first) ? 'public, max-age=604800' : 'no-cache');
+  if (req.headers.value('if-none-match') == etag) {
+    res.statusCode = 304;
+    return;
+  }
+
+  // 글자 파일(js · wasm · html · json · 글꼴)은 gzip으로 줄여 보낸다 (3~4배 작아진다). 줄인 결과는 기억해 둔다.
+  final compressible = const {'html', 'js', 'mjs', 'wasm', 'json', 'otf', 'ttf', 'svg'}.contains(ext);
+  final gzipOk = (req.headers.value('accept-encoding') ?? '').contains('gzip');
+  if (compressible && gzipOk) {
+    final key = '${file.path}|$etag';
+    final bytes = _gzipCache[key] ??= await () async {
+      _gzipCache.removeWhere((k, _) => k.startsWith('${file.path}|'));
+      return gzip.encode(await file.readAsBytes());
+    }();
+    res.headers.set('Content-Encoding', 'gzip');
+    res.headers.set('Vary', 'Accept-Encoding');
+    res.contentLength = bytes.length;
+    if (req.method == 'GET') res.add(bytes);
+    return;
+  }
+  if (req.method == 'GET') await res.addStream(file.openRead());
 }
+
+/// 줄인(gzip) 웹 파일: '경로|ETag' → 바이트.
+final _gzipCache = <String, List<int>>{};
 
 Future<void> handle(
   HttpRequest req,
@@ -179,11 +227,30 @@ Future<void> handle(
         .firstOrNull;
     final now = DateTime.now();
     sessions.removeWhere((_, session) => !now.isBefore(session.expires));
+    if (path == '/api/signup' && req.method == 'POST') {
+      await handleSignup(req);
+      return;
+    }
+    if (path == '/api/signup/classes' && req.method == 'GET') {
+      await handleSignupClasses(req);
+      return;
+    }
     if (path == '/api/login' && req.method == 'POST') {
       final body = await readJson(req);
       final login = body['login'];
+      // 회원 계정 (운영 DB): 가입 승인 · 관리자 페이지 권한을 본다.
+      if (login is String && !accounts.containsKey(login)) {
+        final denied = await checkMemberLogin(login, body['password'], body['screen'] as String? ?? 'mobile');
+        if (denied != null) {
+          json(res, denied.$1, {'error': denied.$2});
+          return;
+        }
+        startSession(req, login, cookie, member: true);
+        return;
+      }
       if (login is! String ||
           !accounts.containsKey(login) ||
+          password.isEmpty ||
           body['password'] != password) {
         json(res, 401, {'error': '아이디와 비밀번호를 확인해 주세요.'});
         return;
@@ -216,7 +283,7 @@ Future<void> handle(
       json(res, 401, {'error': '로그인해 주세요.'});
       return;
     }
-    final db = dbs[session.login]!;
+    final db = session.member ? mainDb! : dbs[session.login]!;
     if (path == '/api/logout' && req.method == 'POST') {
       sessions.remove(token);
       res.cookies.add(
@@ -228,6 +295,32 @@ Future<void> handle(
       );
       json(res, 200, {'ok': true});
       return;
+    }
+    if (session.member) {
+      // 승인이 취소된 계정은 바로 끊는다.
+      final me = await findMember(session.login);
+      if (me == null || me.status != 'approved') {
+        sessions.remove(token);
+        json(res, 401, {'error': '로그인해 주세요.'});
+        return;
+      }
+      if (path == '/api/users') {
+        await handleUsers(req, session.login);
+        return;
+      }
+      if (path == '/api/state' && req.method == 'GET') {
+        final row = (await db.execute('SELECT version,state FROM byeoljari_new2.snapshot WHERE id=1')).single;
+        json(res, 200, {
+          ...row.toColumnMap(),
+          'login': session.login,
+          'dataset': 'dev',
+          'doctor': false,
+          'noReset': true,
+          'userName': null,
+          'member': {'id': me.id, 'name': me.name, 'admin': me.admin, 'classIds': me.classIds},
+        });
+        return;
+      }
     }
     if (path == '/api/state' && req.method == 'GET') {
       final row = (await db.execute(
@@ -273,13 +366,13 @@ Future<void> handle(
     if (path == '/api/photo' && req.method == 'POST') {
       final mime = req.headers.contentType?.mimeType;
       if (!photoTypes.contains(mime)) {
-        json(res, 400, {'error': '사진 파일(JPG·PNG·WEBP)만 올릴 수 있어요.'});
+        json(res, 400, {'error': '사진(JPG·PNG·WEBP)이나 PDF만 올릴 수 있어요.'});
         return;
       }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in req) {
-        if (bytes.length + chunk.length > maxPhotoBytes) {
-          json(res, 413, {'error': '사진이 너무 커요.'});
+        if (bytes.length + chunk.length > (mime == 'application/pdf' ? maxPdfBytes : maxPhotoBytes)) {
+          json(res, 413, {'error': mime == 'application/pdf' ? 'PDF는 20MB까지 올릴 수 있어요.' : '사진이 너무 커요.'});
           return;
         }
         bytes.add(chunk);

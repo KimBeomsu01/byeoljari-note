@@ -714,7 +714,7 @@ class _ExampleRecord extends StatelessWidget {
         const _RecordCard(
           r: _r,
           place: '예시반 000호',
-          baseline: BaselineResult(365, BaselineSource.median, 14),
+          baseline: BaselineResult(365, BaselineSource.personal, 14),
           latest: null,
           onOpen: null,
         ),

@@ -3,10 +3,8 @@ import 'package:byeoljari_note/app.dart';
 import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/features/handover/handover_screen.dart';
-import 'package:byeoljari_note/features/pc/pc_calls_page.dart';
-import 'package:byeoljari_note/features/pc/pc_dashboard_page.dart';
+import 'package:byeoljari_note/features/pc/pc_admin_pages.dart';
 import 'package:byeoljari_note/features/pc/pc_doctor_page.dart';
-import 'package:byeoljari_note/features/pc/pc_schedule_page.dart';
 import 'package:byeoljari_note/features/pc/pc_shell.dart';
 import 'package:byeoljari_note/features/quick_temp/quick_temp_controller.dart';
 import 'package:byeoljari_note/features/resident_card/resident_card_screen.dart';
@@ -54,6 +52,47 @@ void main() {
     expect(c.read(quickTempProvider).open, isFalse);
   });
 
+  testWidgets('모바일 뒤로가기: 체온 측정 닫기 → 지나온 탭 · 별님 차례로 → 맨 처음 탭에서 멈춤 (앱 밖으로 안 나감)', (tester) async {
+    final c = await pump(tester, pc: false);
+    final repo = c.read(repoProvider);
+    final a = repo.residents.first.id;
+    final b = repo.residents[1].id;
+    Future<void> back() async {
+      final handled = await tester.binding.handlePopRoute();
+      expect(handled, isTrue, reason: '앱이 처리한다 → 홈 화면 · 이전 사이트로 나가지 않음');
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    // 인수인계 → 별님카드(a) → 별님카드(b) → 인수인계 탭 → 체온 측정 열기
+    await tester.tap(find.bySemanticsLabel('별님카드'));
+    await tester.pump(const Duration(milliseconds: 500));
+    c.read(residentCardTargetProvider.notifier).show(a);
+    final ref = tester.state<ConsumerState>(find.byType(AppShell)).ref;
+    goResidentCard(ref, b);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.bySemanticsLabel('인수인계'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.bySemanticsLabel('퀵 체온'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(c.read(quickTempProvider).open, isTrue);
+
+    await back();
+    expect(c.read(quickTempProvider).open, isFalse, reason: '먼저 체온 측정을 닫는다');
+    expect(c.read(mobileTabProvider), 0);
+    await back();
+    expect(c.read(mobileTabProvider), 1);
+    expect(c.read(residentCardTargetProvider), b);
+    await back();
+    expect(c.read(mobileTabProvider), 1);
+    expect(c.read(residentCardTargetProvider), a);
+    await back();
+    expect(c.read(mobileTabProvider), 0, reason: '처음 자리 인수인계');
+    await back();
+    await back();
+    expect(c.read(mobileTabProvider), 0, reason: '아무리 눌러도 처음 탭에서 멈춘다');
+    expect(find.byType(AppShell), findsOneWidget);
+  });
+
   testWidgets('모바일: 프로필 메뉴에서 사용자 바꾸기 · 로그아웃 버튼', (tester) async {
     final c = await pump(tester, pc: false, withLogout: true);
     await tester.tap(find.byTooltip('프로필'));
@@ -86,38 +125,31 @@ void main() {
     expect(repo.toSnapshot(), before);
   });
 
-  testWidgets('모바일 개발 DB: 머리에 예시 표시, 프로필 메뉴는 개발 DB 비우기', (tester) async {
-    final c = await pump(tester, pc: false, dataset: Dataset.dev);
-    expect(c.read(currentUserProvider), 'ex_care');
-    await tester.tap(find.byTooltip('프로필'));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('개발 DB · 예시 자료'), findsOneWidget);
-    expect(find.text('개발 DB 비우기 (예시만 남기기)'), findsOneWidget);
-  });
 
-  testWidgets('PC: 레일로 현황판 · 일정 · 의료 호출함, 의사로 바꾸면 협진 포털', (tester) async {
+  testWidgets('PC(/pc)는 관리자 페이지만: 별님 관리 · 선생님 관리 · 관리 기록, 의사로 바꾸면 협진 포털', (tester) async {
     final c = await pump(tester, pc: true);
     expect(c.read(currentUserProvider), 'park_soyeon');
-    expect(find.byType(PcDashboardPage), findsOneWidget);
+    expect(find.byType(PcResidentsPage), findsOneWidget);
+    expect(find.byTooltip('전체 현황판'), findsNothing, reason: '예전 화면은 없다');
+    expect(find.byTooltip('의료 호출함'), findsNothing);
 
-    await tester.tap(find.byTooltip('일정 관리'));
+    await tester.tap(find.byTooltip('선생님 관리 · 가입 승인'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(PcSchedulePage), findsOneWidget);
+    expect(find.byType(PcTeachersPage), findsOneWidget);
 
-    await tester.tap(find.byTooltip('의료 호출함'));
+    await tester.tap(find.byTooltip('관리 기록'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(PcCallsPage), findsOneWidget);
+    expect(find.byType(PcLogsPage), findsOneWidget);
 
     c.read(currentUserProvider.notifier).state = 'kang_dahye';
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PcDoctorPage), findsOneWidget);
     expect(find.byTooltip('의료진 협진 포털'), findsOneWidget);
-    expect(find.byTooltip('전체 현황판'), findsNothing);
+    expect(find.byTooltip('별님 관리'), findsNothing);
   });
 
-  test('주소 → 화면 종류: /doctor 의료진 협진 포털, /pc 오피스 웹, 그 밖 모바일', () {
-    expect(screenKindOf('/doctor'), 'doctor');
-    expect(screenKindOf('/doctor/'), 'doctor');
+  test('주소 → 화면 종류: /pc 관리자 페이지, 그 밖 모바일 (의료진 /doctor 는 없앴다)', () {
+    expect(screenKindOf('/doctor'), 'mobile');
     expect(screenKindOf('/pc'), 'pc');
     expect(screenKindOf('/pc/'), 'pc');
     expect(screenKindOf('/'), 'mobile');
@@ -125,20 +157,4 @@ void main() {
     expect(screenKindOf('/pcx'), 'mobile');
   });
 
-  testWidgets('의료진 주소(/doctor): 강다혜 촉탁의로 협진 포털만, 사용자 바꾸기는 의사만', (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final repo = InMemoryRepository(dataset: Dataset.demo, clock: () => clockAt);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [repoProvider.overrideWith((_) => repo), screenKindProvider.overrideWithValue('doctor')],
-      child: const ByeoljariApp(pc: true),
-    ));
-    await tester.pump(const Duration(milliseconds: 500));
-    final c = ProviderScope.containerOf(tester.element(find.byType(PcShell)));
-    expect(c.read(currentUserProvider), 'kang_dahye');
-    expect(find.byType(PcDoctorPage), findsOneWidget);
-    expect(find.byTooltip('전체 현황판'), findsNothing);
-    expect(find.byTooltip('의료 호출함'), findsNothing);
-  });
 }

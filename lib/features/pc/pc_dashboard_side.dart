@@ -68,7 +68,7 @@ List<_Feed> _buildFeed(InMemoryRepository repo, DateTime now) {
               CallLevel.observe => '관찰 의료 호출',
               CallLevel.general => '일반 의료 의뢰',
             }}',
-        badge: !c.isOpen ? '완료' : (c.videoAt != null ? '화상 ${hm(c.videoAt!)} 예약' : '응답 대기'),
+        badge: c.isCanceled ? '취소됨' : (!c.isOpen ? '완료' : (c.videoAt != null ? '화상 ${hm(c.videoAt!)} 예약' : '응답 대기')),
         title: '${who(c.residentId)}$temp',
         body: msgs.isEmpty ? c.summary : msgs.last.body,
         call: c,

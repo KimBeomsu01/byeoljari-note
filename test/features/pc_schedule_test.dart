@@ -211,24 +211,4 @@ void main() {
     });
   });
 
-  group('개발 DB', () {
-    testWidgets('일정이 없으면 오늘 칸 · 일과표에 예시, 등록하면 사라진다', (tester) async {
-      await pumpPage(tester, dataset: Dataset.dev);
-      expect(tester.takeException(), isNull);
-      expect(find.text('10:00 예시 일정'), findsOneWidget);
-      expect(find.byType(ExampleWrap), findsOneWidget);
-      expect(find.text('예시 · 온수 보일러 정기 점검'), findsOneWidget);
-      expect(find.text('전체 생활관 (1개 반)'), findsOneWidget);
-
-      await tapVisible(tester, find.byKey(const ValueKey('schedule-create')));
-      await tester.enterText(find.byKey(const ValueKey('event-title')), '첫 일정');
-      await tapVisible(tester, find.byKey(const ValueKey('event-submit')));
-      expect(repo.calendarEvents.length, 1);
-      expect(find.text('10:00 예시 일정'), findsNothing);
-      expect(find.byType(ExampleWrap), findsNothing);
-      expect(find.text('첫 일정'), findsOneWidget);
-      expect(find.text('10:00 첫 일정'), findsOneWidget);
-      await waitToast(tester);
-    });
-  });
 }

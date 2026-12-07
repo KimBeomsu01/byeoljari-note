@@ -285,8 +285,11 @@ class _NurseCallCard extends ConsumerWidget {
               ]),
               const SizedBox(height: 6),
               Row(children: [
-                McPill(call.level.label,
-                    bg: _levelBg(call.level), fg: _levelFg(call.level), size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1)),
+                if (call.isCanceled)
+                  McPill('호출 취소됨', bg: Ds.gray100, fg: Ds.gray600, size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1))
+                else
+                  McPill(call.level.label,
+                      bg: _levelBg(call.level), fg: _levelFg(call.level), size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1)),
                 if (call.temp != null) ...[
                   const SizedBox(width: 6),
                   Text('${formatTemp(call.temp!)}°C', style: mcText(12.5, weight: FontWeight.w700, color: (call.diff ?? 0) >= 5 ? Ds.red500 : Ds.gray800, mono: true)),
@@ -539,8 +542,11 @@ class _DoctorCallCard extends ConsumerWidget {
               ]),
               const SizedBox(height: 6),
               Row(children: [
-                McPill(call.level.label,
-                    bg: _levelBg(call.level), fg: _levelFg(call.level), size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1)),
+                if (call.isCanceled)
+                  McPill('호출 취소됨', bg: Ds.gray100, fg: Ds.gray600, size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1))
+                else
+                  McPill(call.level.label,
+                      bg: _levelBg(call.level), fg: _levelFg(call.level), size: 10.5, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1)),
                 if (call.temp != null) ...[
                   const SizedBox(width: 6),
                   Text('${formatTemp(call.temp!)}°C', style: mcText(12.5, weight: FontWeight.w700, color: (call.diff ?? 0) >= 5 ? Ds.red500 : Ds.gray800, mono: true)),

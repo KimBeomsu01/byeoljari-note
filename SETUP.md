@@ -179,7 +179,7 @@ docker compose up -d         # 다시 켜기. 데이터 그대로
 |---|---|
 | `lib/`, `web/`, `android/`, `ios/`, `test/` | `backend/.env` (비밀번호·계정) |
 | `backend/` 서버 코드, `compose.yaml`, `db-init/`, `.env.example` | `backend/backup/` (DB 백업) |
-| 빌드 스크립트, `README.md`, `SETUP.md`, `CLAUDE.md` | `backend/compose.override.yaml` (내 PC 전용 설정) |
+| 빌드 스크립트, `README.md`, `SETUP.md` | `backend/compose.override.yaml` (내 PC 전용 설정) |
 | | `build/` (빌드 결과, 각자 만들기) |
 | | IP 주소, 실제 사람 이름·정보 |
 
@@ -188,5 +188,5 @@ docker compose up -d         # 다시 켜기. 데이터 그대로
 ---
 
 ## 참고
-- 구조·규칙은 [`CLAUDE.md`](CLAUDE.md), 화면 소개와 설치형 앱(아이폰·안드로이드)은 [`README.md`](README.md).
+- 화면 소개와 설치형 앱(아이폰·안드로이드)은 [`README.md`](README.md).
 - 내 PC에서만 다르게 돌리고 싶을 때는 `backend/compose.override.yaml`을 만들면 `docker compose`가 자동으로 같이 읽어요 (저장소에는 안 올라가요).

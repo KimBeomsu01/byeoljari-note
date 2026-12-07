@@ -4,7 +4,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../core/baseline.dart';
 import '../../core/ds.dart';
 import '../../core/judgment.dart';
 import '../../core/models.dart';
@@ -22,13 +21,11 @@ class ResidentProfileCard extends StatelessWidget {
     required this.repo,
     required this.resident,
     required this.now,
-    required this.onOpenGuide,
     required this.onOpenPhotos,
   });
   final InMemoryRepository repo;
   final Resident resident;
   final DateTime now;
-  final VoidCallback onOpenGuide;
 
   /// 프로필 사진을 누르면 사진 기록 (카카오톡 프로필처럼).
   final VoidCallback onOpenPhotos;
@@ -40,7 +37,8 @@ class ResidentProfileCard extends StatelessWidget {
     final homeroom = repo.staff(cls.homeroomId);
     final total = recordTotalOf(repo, r.id);
     final since = total.since;
-    final ageSex = [if (r.age != null) '만 ${r.age}세', if (r.sex != null) r.sex!].join(' · ');
+    final age = r.ageAt(now);
+    final ageSex = [if (age != null) '만 ${age}세', if (r.sex != null) r.sex!].join(' · ');
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -105,7 +103,6 @@ class ResidentProfileCard extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         VitalSparkline(repo: repo, residentId: r.id, now: now),
-        _GuideRow(repo: repo, resident: r, onTap: onOpenGuide),
       ]),
     );
   }
@@ -189,36 +186,19 @@ class VitalSparkline extends StatelessWidget {
         .where((m) => !m.isVoided && m.measuredAt.isAfter(from) && !m.measuredAt.isAfter(now))
         .toList()
       ..sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
-    // 그래프 점: 지난 날은 그날 가장 높은 값 하나, 오늘은 잰 값 그대로 (끝 점 = 지금 체온).
-    final today = DateTime(now.year, now.month, now.day);
-    final dayMax = <DateTime, Measurement>{};
-    final todays = <Measurement>[];
-    for (final m in points) {
-      final d = DateTime(m.measuredAt.year, m.measuredAt.month, m.measuredAt.day);
-      if (!d.isBefore(today)) {
-        todays.add(m);
-      } else if ((dayMax[d]?.value ?? -1) < m.value) {
-        dayMax[d] = m;
-      }
-    }
-    final plotted = [
-      for (final m in [...dayMax.values, ...todays]) (m.measuredAt, m.value),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    // 그래프 점: 잰 값 모두 (잰 시각 그대로 · 산점도).
+    final plotted = [for (final m in points) (m.measuredAt, m.value)];
 
-    final diff = latest?.judgment.diff ?? 0;
-    final tone = _tone(diff);
-    final sourceLabel = switch (base.source) {
-      BaselineSource.median => '$sparkDays일 중앙값',
-      BaselineSource.manual => '간호사 지정',
-      BaselineSource.provisional => '계산 중 ${base.count}/$baselineMinRecords',
-    };
+    final diff = latest == null ? 0 : latest.value - base.value;
+    // 색: 그 별님의 평소 95% 범위(기준선 ± 2SD) 밖일 때만.
+    final tone = _tone(latest == null ? 0 : base.sideOf(latest.value));
+    final sourceLabel = base.note;
 
     String whenLabel(DateTime t) {
       final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
       return days == 0 ? '오늘' : (days == 1 ? '어제' : '${t.month}/${t.day}');
     }
 
-    final example = points.isEmpty && repo.isDev;
     final Widget chart;
     if (points.isNotEmpty) {
       chart = Semantics(
@@ -230,29 +210,12 @@ class VitalSparkline extends StatelessWidget {
               baseline: base.value,
               from: from,
               color: tone.line,
+              now: now,
+              sd: base.sd,
             ),
           ),
         ),
       );
-    } else if (example) {
-      chart = Stack(children: [
-        Positioned.fill(
-          child: Opacity(
-            opacity: 0.6,
-            child: CustomPaint(
-              painter: SparkPainter(
-                points: [
-                  for (var i = 0; i <= 12; i++) (from.add(Duration(days: i + 1)), base.value + const [0, 1, -1, 0, 1, 0, -1, 0, 1, 2, 1, 3, 5][i]),
-                ],
-                baseline: base.value,
-                from: from,
-                color: Ds.red500,
-              ),
-            ),
-          ),
-        ),
-        const Positioned(top: 0, left: 0, child: ExampleTag()),
-      ]);
     } else {
       chart = Center(
         child: Text('최근 $sparkDays일 동안 잰 체온이 없어요',
@@ -301,12 +264,9 @@ class VitalSparkline extends StatelessWidget {
         Text(sourceLabel, style: const TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500)),
       ]),
       const SizedBox(height: 14),
-      SizedBox(height: 48, child: chart),
+      SizedBox(height: 64, child: chart),
       const SizedBox(height: 8),
-      if (example)
-        Text('체온을 재면 이 자리에 $sparkDays일 추이가 그려져요',
-            style: const TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500))
-      else if (points.isNotEmpty)
+      if (points.isNotEmpty)
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text('$sparkDays일 전', style: const TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500)),
           Flexible(
@@ -325,167 +285,92 @@ class VitalSparkline extends StatelessWidget {
   }
 }
 
-/// 차이 색: +0.5° 이상 빨강, −0.5° 이하 파랑, 그 사이 기본색.
-({Color line, Color pillBg, Color pillFg}) _tone(int diff) {
-  if (diff >= 5) return (line: Ds.red500, pillBg: Ds.red50, pillFg: Ds.red500);
-  if (diff <= -5) return (line: Ds.blue500, pillBg: Ds.blue50, pillFg: Ds.blue500);
+/// 색: 평소 95% 범위보다 높으면 빨강, 낮으면 파랑, 그 안이면 기본색.
+({Color line, Color pillBg, Color pillFg}) _tone(int side) {
+  if (side > 0) return (line: Ds.red500, pillBg: Ds.red50, pillFg: Ds.red500);
+  if (side < 0) return (line: Ds.blue500, pillBg: Ds.blue50, pillFg: Ds.blue500);
   return (line: Ds.gray700, pillBg: Ds.gray100, pillFg: Ds.gray900);
 }
 
-/// 작은 체온 그래프: 기저치 점선 + 아래 옅은 채움 + 부드러운 선 + 마지막 점.
-/// 마지막 값이 평소에서 벗어났으면 그 직전 평소 값에 회색 점을 찍는다.
+/// 작은 체온 그래프 (산점도): 잰 시각 그대로 점을 찍고, 기준선(점선)과 평소 범위(기준선 ± 2SD, 옅은 띠)를 그린다.
+/// 평소 범위보다 높으면 빨강, 낮으면 파랑, 그 안은 회색 점. 가장 최근 점은 크게.
 class SparkPainter extends CustomPainter {
-  SparkPainter({required this.points, required this.baseline, required this.from, required this.color});
+  SparkPainter({
+    required this.points,
+    required this.baseline,
+    required this.from,
+    required this.color,
+    required this.now,
+    this.sd = 3.5,
+  });
 
-  /// (시각, 체온 ×10), 오래된 순.
+  /// (시각, 체온 ×10).
   final List<(DateTime, int)> points;
   final int baseline;
   final DateTime from;
+  final DateTime now;
+  /// 그 별님의 흩어짐 (×10).
+  final double sd;
   final Color color;
+
+  double _base(DateTime t) => baseline.toDouble();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
-    final values = [for (final p in points) p.$2, baseline];
-    var lo = values.reduce(math.min).toDouble();
-    var hi = values.reduce(math.max).toDouble();
-    if (hi - lo < 6) {
+    final values = [for (final p in points) p.$2.toDouble(), baseline - 2 * sd, baseline + 2 * sd];
+    var lo = values.reduce(math.min);
+    var hi = values.reduce(math.max);
+    if (hi - lo < 8) {
       final mid = (hi + lo) / 2;
-      lo = mid - 3;
-      hi = mid + 3;
+      lo = mid - 4;
+      hi = mid + 4;
     }
-    final top = size.height * 0.12;
-    final bottom = size.height * 0.66;
-    double y(num v) => bottom - (v - lo) / (hi - lo) * (bottom - top);
-
+    const pad = 6.0;
+    double y(num v) => size.height - pad - (v - lo) / (hi - lo) * (size.height - pad * 2);
     final t0 = from.millisecondsSinceEpoch.toDouble();
-    final t1 = points.last.$1.millisecondsSinceEpoch.toDouble();
-    final span = math.max(1.0, t1 - t0);
-    double x(DateTime t) => ((t.millisecondsSinceEpoch - t0) / span).clamp(0.0, 1.0) * size.width;
+    final span = math.max(1.0, now.millisecondsSinceEpoch - t0);
+    double x(DateTime t) => pad + ((t.millisecondsSinceEpoch - t0) / span).clamp(0.0, 1.0) * (size.width - pad * 2);
 
-    final pts = [for (final p in points) Offset(x(p.$1), y(p.$2))];
-
-    // 기저치 점선
-    final by = y(baseline);
+    // 평소 범위 (기준선 ± 2SD)
+    canvas.drawRect(Rect.fromLTRB(x(from), y(baseline + 2 * sd), x(now), y(baseline - 2 * sd)), Paint()..color = Ds.violet50);
+    // 기준선 (회귀선, 점선)
+    final a = Offset(x(from), y(_base(from)));
+    final b = Offset(x(now), y(_base(now)));
     final dash = Paint()
-      ..color = Ds.gray200
-      ..strokeWidth = 1;
-    for (double dx = 0; dx < size.width; dx += 6) {
-      canvas.drawLine(Offset(dx, by), Offset(math.min(dx + 3, size.width), by), dash);
+      ..color = Ds.violet500.withValues(alpha: 0.45)
+      ..strokeWidth = 1.5;
+    final len = (b - a).distance;
+    for (double d = 0; d < len; d += 7) {
+      final p1 = Offset.lerp(a, b, d / len)!;
+      final p2 = Offset.lerp(a, b, math.min(d + 4, len) / len)!;
+      canvas.drawLine(p1, p2, dash);
     }
 
-    if (pts.length >= 2) {
-      final line = Path()..moveTo(pts.first.dx, pts.first.dy);
-      for (var i = 1; i < pts.length; i++) {
-        final a = pts[i - 1];
-        final b = pts[i];
-        final mx = (a.dx + b.dx) / 2;
-        line.cubicTo(mx, a.dy, mx, b.dy, b.dx, b.dy);
-      }
-      final area = Path.from(line)
-        ..lineTo(pts.last.dx, size.height)
-        ..lineTo(pts.first.dx, size.height)
-        ..close();
-      canvas.drawPath(
-        area,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [color.withValues(alpha: 0.18), color.withValues(alpha: 0)],
-          ).createShader(Offset.zero & size),
-      );
-      canvas.drawPath(
-        line,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-
-    // 벗어나기 직전의 평소 값 (회색 점)
-    final lastDiff = points.last.$2 - baseline;
-    if (lastDiff.abs() >= 5) {
-      for (var i = points.length - 2; i >= 0; i--) {
-        if ((points[i].$2 - baseline).abs() < 5) {
-          canvas.drawCircle(pts[i], 3.5, Paint()..color = Colors.white);
-          canvas.drawCircle(
-              pts[i],
-              3.5,
-              Paint()
-                ..color = Ds.gray500
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 2);
-          break;
-        }
+    // 점
+    final sorted = [...points]..sort((p, q) => p.$1.compareTo(q.$1));
+    for (var i = 0; i < sorted.length; i++) {
+      final (t, v) = sorted[i];
+      final diff = v - _base(t);
+      final c = diff >= 2 * sd ? Ds.red500 : (diff <= -2 * sd ? Ds.blue500 : Ds.gray500);
+      final last = i == sorted.length - 1;
+      final o = Offset(x(t), y(v));
+      canvas.drawCircle(o, last ? 4.5 : 3, Paint()..color = c.withValues(alpha: last ? 1 : 0.75));
+      if (last) {
+        canvas.drawCircle(
+            o,
+            4.5,
+            Paint()
+              ..color = Colors.white
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5);
       }
     }
-
-    // 마지막 점
-    canvas.drawCircle(pts.last, 4, Paint()..color = color);
-    canvas.drawCircle(
-        pts.last,
-        4,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
   }
 
   @override
   bool shouldRepaint(SparkPainter old) =>
-      old.baseline != baseline || old.color != color || old.from != from || old.points.length != points.length ||
+      old.baseline != baseline || old.sd != sd || old.from != from || old.points.length != points.length ||
       (points.isNotEmpty && old.points.last != points.last);
 }
 
-/// 투약 지침 줄 → 시트 (의료진이 쓴 글 그대로).
-class _GuideRow extends StatelessWidget {
-  const _GuideRow({required this.repo, required this.resident, required this.onTap});
-  final InMemoryRepository repo;
-  final Resident resident;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = repo.guidelineOf(resident.id);
-    final writer = g == null ? '등록된 지침 없음' : repo.staff(g.writtenBy).displayName;
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Semantics(
-        button: true,
-        label: '투약 지침 보기',
-        excludeSemantics: true,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.only(top: 14),
-            decoration: const BoxDecoration(border: Border(top: BorderSide(color: Ds.gray100))),
-            child: Row(children: [
-              Container(
-                width: 24,
-                height: 24,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(color: Ds.blue50, shape: BoxShape.circle),
-                child: const Icon(Icons.medication_rounded, size: 16, color: Ds.blue500),
-              ),
-              const SizedBox(width: 8),
-              const Text('투약 지침', style: TextStyle(fontSize: T.label, height: 1.5, fontWeight: FontWeight.w700, color: Ds.gray900)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(writer,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: T.caption, height: 1.5, color: Ds.gray500)),
-              ),
-              const Icon(Icons.chevron_right_rounded, size: 16, color: Ds.gray700),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}

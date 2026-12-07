@@ -1,5 +1,6 @@
 // 별님 프로필 사진: 그리기 · 고르기 · 올리기.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,19 +42,34 @@ class ResidentPhotoImage extends ConsumerWidget {
       final parts = url.split(':');
       return SvgPicture.string(residentSceneSvg(parts[1], int.tryParse(parts.elementAtOrNull(2) ?? '') ?? 0), fit: fit);
     }
-    if (url.startsWith('data:')) {
-      return Image.memory(base64Decode(url.substring(url.indexOf(',') + 1)),
-          fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => const _Broken());
-    }
     final access = ref.watch(photoAccessProvider)();
-    final full = access.base != null && url.startsWith('/') ? access.base!.resolve(url).toString() : url;
-    return Image.network(full,
-        headers: access.headers.isEmpty ? null : access.headers,
-        fit: fit,
-        gaplessPlayback: true,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Ds.gray300)),
-        errorBuilder: (_, _, _) => const _Broken());
+    // 사진은 보이는 크기만큼만 풀어서 쓴다 (폰 사진 원본 4000px을 24px 동그라미에 그대로 풀면 스크롤이 끊긴다).
+    return LayoutBuilder(builder: (context, c) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final side = [c.maxWidth, c.maxHeight].where((v) => v.isFinite).fold<double>(0, (a, b) => a > b ? a : b);
+      // 가로세로 비율을 모르니 2배까지 여유 (cover로 잘라 보여도 흐려지지 않게).
+      final cache = side > 0 ? (side * dpr * 2).ceil() : null;
+      if (url.startsWith('data:')) {
+        return Image.memory(_decoded(url),
+            cacheWidth: cache, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => const _Broken());
+      }
+      final full = access.base != null && url.startsWith('/') ? access.base!.resolve(url).toString() : url;
+      return Image.network(full,
+          headers: access.headers.isEmpty ? null : access.headers,
+          cacheWidth: cache,
+          fit: fit,
+          gaplessPlayback: true,
+          loadingBuilder: (context, child, progress) =>
+              progress == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Ds.gray300)),
+          errorBuilder: (_, _, _) => const _Broken());
+    });
+  }
+
+  /// data: 사진은 한 번만 푼다 (화면이 다시 그려질 때마다 base64를 풀지 않게).
+  static final Map<String, Uint8List> _bytes = {};
+  static Uint8List _decoded(String url) {
+    if (_bytes.length > 64) _bytes.clear();
+    return _bytes[url] ??= base64Decode(url.substring(url.indexOf(',') + 1));
   }
 }
 

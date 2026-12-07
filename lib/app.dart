@@ -1,9 +1,14 @@
 // 공통 틀. 모바일 = 인수인계 · 가운데 퀵 체온 · 별님카드 (Claude Design TabBar 3-tab-center-fab).
 // PC(/pc 주소) = 왼쪽 레일 + 머리 (features/pc/pc_shell.dart).
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ds.dart';
+import 'core/viewport.dart';
 import 'core/models.dart';
 import 'core/providers.dart';
 import 'core/theme.dart';
@@ -35,6 +40,10 @@ class ByeoljariApp extends ConsumerWidget {
     },
     debugShowCheckedModeBanner: false,
     theme: buildTheme(fontFamily: fontFamilyForScreenshots),
+    locale: const Locale('ko'),
+    supportedLocales: const [Locale('ko')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    scrollBehavior: const AppScrollBehavior(),
     builder: (context, child) {
       if (pc) return child!;
       // 모바일 화면 폭(최대 440)으로 가운데에 보여준다.
@@ -70,26 +79,114 @@ class ResidentCardTarget extends Notifier<String?> {
   void show(String residentId) => state = residentId;
 }
 
+/// 모바일에서 지나온 자리 (탭 + 별님카드 별님). 뒤로가기를 누르면 같은 순서로 되돌아간다.
+typedef ShellSpot = ({int tab, String? resident});
+
+final shellHistoryProvider = NotifierProvider<ShellHistory, List<ShellSpot>>(ShellHistory.new);
+
+class ShellHistory extends Notifier<List<ShellSpot>> {
+  static const _max = 30;
+
+  @override
+  List<ShellSpot> build() => const [];
+
+  void push(ShellSpot s) {
+    if (state.isNotEmpty && state.last == s) return;
+    final next = [...state, s];
+    state = next.length > _max ? next.sublist(next.length - _max) : next;
+  }
+
+  ShellSpot? pop() {
+    if (state.isEmpty) return null;
+    final last = state.last;
+    state = state.sublist(0, state.length - 1);
+    return last;
+  }
+}
+
+/// 지금 자리를 기억한다 (다른 탭 · 다른 별님으로 옮기기 전에).
+void _remember(WidgetRef ref) => ref
+    .read(shellHistoryProvider.notifier)
+    .push((tab: ref.read(mobileTabProvider), resident: ref.read(residentCardTargetProvider)));
+
 /// 다른 화면에서 별님카드 탭으로 이동.
 void goResidentCard(WidgetRef ref, String residentId) {
   ref.read(quickTempProvider.notifier).close();
+  if (ref.read(mobileTabProvider) != 1 || ref.read(residentCardTargetProvider) != residentId) _remember(ref);
   ref.read(residentCardTargetProvider.notifier).show(residentId);
   ref.read(mobileTabProvider.notifier).go(1);
 }
 
-class AppShell extends ConsumerWidget {
+/// 탭 바꾸기 (지나온 자리를 기억한다).
+void goTab(WidgetRef ref, int tab) {
+  ref.read(quickTempProvider.notifier).close();
+  if (ref.read(mobileTabProvider) == tab) return;
+  _remember(ref);
+  ref.read(mobileTabProvider.notifier).go(tab);
+}
+
+/// 뒤로가기 (안드로이드 뒤로 버튼 · 브라우저 뒤로 · 아이폰 밀어서 뒤로).
+/// 체온 측정 닫기 → 지나온 탭 · 별님으로 차례로 → 맨 처음 자리(인수인계 또는 별님카드)에서는 멈춘다.
+/// 앱 밖(홈 화면 · 이전 사이트)으로는 나가지 않는다.
+void goBack(WidgetRef ref) {
+  if (ref.read(quickTempProvider).open) {
+    ref.read(quickTempProvider.notifier).close();
+    return;
+  }
+  final prev = ref.read(shellHistoryProvider.notifier).pop();
+  if (prev == null) return;
+  if (prev.resident != null) ref.read(residentCardTargetProvider.notifier).show(prev.resident!);
+  ref.read(mobileTabProvider.notifier).go(prev.tab);
+}
+
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderStateMixin {
+  /// 탭이 바뀔 때 새 탭이 살짝 밀려 들어오며 나타난다.
+  late final AnimationController _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: 1);
+  int _dir = 1;
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final qtOpen = ref.watch(quickTempProvider.select((s) => s.open));
     final tab = ref.watch(mobileTabProvider);
+    ref.listen<int>(mobileTabProvider, (prev, next) {
+      if (prev == null || prev == next) return;
+      _dir = next > prev ? 1 : -1;
+      if (!MediaQuery.disableAnimationsOf(context)) _enter.forward(from: 0);
+    });
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) goBack(ref);
+      },
+      child: Scaffold(
       backgroundColor: Ds.bg,
       body: Stack(
         children: [
-          IndexedStack(index: tab, children: const [HandoverScreen(), ResidentCardScreen()]),
+          AnimatedBuilder(
+            animation: _enter,
+            builder: (context, child) {
+              final t = Curves.easeOutCubic.transform(_enter.value);
+              return Opacity(
+                opacity: 0.5 + 0.5 * t,
+                child: Transform.translate(offset: Offset((1 - t) * 24 * _dir, 0), child: child),
+              );
+            },
+            child: IndexedStack(index: tab, children: const [HandoverScreen(), ResidentCardScreen()]),
+          ),
           // 퀵 체온: 가운데 버튼에서 펼쳐지는 전체 화면 레이어 (팝업)
           Positioned.fill(
             child: IgnorePointer(
@@ -113,13 +210,25 @@ class AppShell extends ConsumerWidget {
         tab: tab,
         qtOpen: qtOpen,
         onTab: (i) {
-          ref.read(quickTempProvider.notifier).close();
-          ref.read(mobileTabProvider.notifier).go(i);
+          HapticFeedback.selectionClick();
+          goTab(ref, i);
         },
-        onQuick: () => ref.read(quickTempProvider.notifier).toggle(),
+        onQuick: () {
+          HapticFeedback.lightImpact();
+          ref.read(quickTempProvider.notifier).toggle();
+        },
+      ),
       ),
     );
   }
+}
+
+/// 화면 아래를 가리는 것(안드로이드 뒤로가기 막대 · 아이폰 홈 막대 · 모바일 브라우저 도구 막대)의 높이.
+/// 탭은 항상 그 위에 놓인다. 브라우저 막대가 나왔다 들어가면 [webBottomInset]이 바뀌고 탭이 부드럽게 따라 움직인다.
+double systemBottomInset(BuildContext context) {
+  final view = View.of(context);
+  final raw = view.viewPadding.bottom / view.devicePixelRatio;
+  return math.max(MediaQuery.viewPaddingOf(context).bottom, raw);
 }
 
 /// TabBar (3-tab-center-fab / 3-tab-center-close). 높이 64, 가운데 violet 동그라미가 20 떠 있다.
@@ -172,8 +281,14 @@ class _TabBar extends StatelessWidget {
         color: Color(0xF2FFFFFF),
         boxShadow: [BoxShadow(color: Color(0x0D000000), offset: Offset(0, -1))],
       ),
-      child: SafeArea(
-        top: false,
+      child: ValueListenableBuilder<double>(
+        valueListenable: webBottomInset,
+        builder: (context, web, child) => AnimatedPadding(
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.only(bottom: math.max(systemBottomInset(context), web)),
+          child: child,
+        ),
         child: SizedBox(
           height: 64,
           child: Padding(
@@ -266,7 +381,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                             style: const TextStyle(fontSize: T.heading, fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            repo.isDev ? '개발 DB · 예시 자료' : '시연 DB · 가상 자료',
+                            repo.memberMode ? (repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB') : (repo.isDev ? '개발 DB' : '시연 DB · 가상 자료'),
                             style: const TextStyle(fontSize: T.caption, color: Ds.gray500),
                           ),
                         ],
@@ -274,6 +389,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                     ),
                   ],
                 ),
+                if (!repo.memberMode) ...[
                 const SizedBox(height: 20),
                 const Text(
                   '사용자 바꾸기',
@@ -297,7 +413,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                 ),
                 const SizedBox(height: 24),
                 DsButton(
-                  repo.isDev ? '개발 DB 비우기 (예시만 남기기)' : '시연 자료 처음 상태로',
+                  repo.isDev ? '개발 DB 비우기' : '시연 자료 처음 상태로',
                   kind: DsButtonKind.gray,
                   expand: true,
                   icon: Icons.restart_alt_rounded,
@@ -308,7 +424,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                       builder: (d) => AlertDialog(
                         title: Text(repo.isDev ? '개발 DB를 비울까요?' : '시연 자료를 처음 상태로 돌릴까요?'),
                         content: Text(
-                          repo.isDev ? '입력한 기록이 모두 사라지고 자리마다 예시 한 건만 남아요.' : '입력한 기록이 모두 사라지고 오늘 날짜 기준 가상 자료로 다시 채워져요.',
+                          repo.isDev ? '입력한 기록과 명단이 모두 사라져요.' : '입력한 기록이 모두 사라지고 오늘 날짜 기준 가상 자료로 다시 채워져요.',
                         ),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('취소')),
@@ -331,8 +447,9 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                     style: TextStyle(fontSize: T.caption, color: Ds.gray500),
                   ),
                 ],
+                ],
                 if (logout != null) ...[
-                  const SizedBox(height: 8),
+                  SizedBox(height: repo.memberMode ? 24 : 8),
                   DsButton(
                     '로그아웃',
                     kind: DsButtonKind.outline,
@@ -366,7 +483,8 @@ class MobileAppBar extends ConsumerWidget implements PreferredSizeWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final repo = ref.watch(repoProvider);
     final me = ref.watch(currentUserProvider);
-    final unseen = repo.unseenNoticeCount(me);
+    // 알림 숫자: 안 본 알림 + 내가 확인할 "확인해 주세요" 글 (1개면 1, 5개면 5).
+    final unseen = repo.badgeCount(me);
     return Container(
       height: 56,
       color: const Color(0xE6F2F4F6),
@@ -403,12 +521,21 @@ class MobileAppBar extends ConsumerWidget implements PreferredSizeWidget {
                     const Icon(Icons.notifications_rounded, size: 23, color: Ds.gray700),
                     if (unseen > 0)
                       Positioned(
-                        top: 10,
-                        right: 10,
+                        top: 2,
+                        right: 0,
                         child: Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(color: Ds.red500, shape: BoxShape.circle),
+                          key: const Key('notice-badge'),
+                          constraints: const BoxConstraints(minWidth: 18),
+                          height: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Ds.red500,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                          child: Text(unseen > 99 ? '99+' : '$unseen',
+                              style: const TextStyle(fontSize: 10.5, height: 1, fontWeight: FontWeight.w800, color: Colors.white)),
                         ),
                       ),
                   ],

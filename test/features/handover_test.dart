@@ -8,9 +8,11 @@ import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/seed.dart' as seed;
 import 'package:byeoljari_note/core/theme.dart';
+import 'package:byeoljari_note/features/handover/entry_detail_screen.dart';
 import 'package:byeoljari_note/features/handover/handover_cards.dart';
 import 'package:byeoljari_note/features/handover/handover_screen.dart';
-import 'package:byeoljari_note/features/handover/shift_sheet.dart';
+import 'package:byeoljari_note/features/handover/handover_data.dart';
+import 'package:byeoljari_note/features/handover/med_guide_screen.dart';
 import 'package:byeoljari_note/features/handover/write_sheet.dart';
 import 'package:byeoljari_note/features/quick_temp/quick_temp_controller.dart';
 import 'package:byeoljari_note/core/photo.dart';
@@ -99,114 +101,97 @@ Future<void> pickFilter(WidgetTester tester, String label) async {
 
 void main() {
   group('시연 DB', () {
-    testWidgets('머리 · 근무조 요약 · 박승민 긴급 카드', (tester) async {
+    testWidgets('머리 · 복약 가이드 · 긴급 카드 없음 · 체온 글은 "평소보다 ±x°" + [재측정하기]만', (tester) async {
       final h = await pumpHandover(tester, user: nurse);
       expect(find.byType(MobileAppBar), findsOneWidget);
-      expect(find.text('오후 근무조 인계'), findsOneWidget, reason: '간호사는 근무조 밖 → 지금 시각(14:00) 근무조');
-      expect(find.textContaining('14:00 기준'), findsOneWidget);
-      expect(find.textContaining('6개 반 36명'), findsOneWidget);
+      expect(find.byType(ShiftSummaryCard), findsNothing, reason: '근무조 요약 타일은 없다');
+      expect(find.byType(HoFilterBar), findsNothing, reason: '필터 칩은 없다');
+      expect(find.byType(MedGuideTile), findsOneWidget);
+      expect(find.byType(UrgentVitalCard), findsNothing, reason: '앱은 이상 · 긴급을 판정하지 않는다');
+      expect(find.textContaining('급상승'), findsNothing);
 
-      final card = caseCard('박승민');
-      expect(card, findsOneWidget);
-      // 수석간호사는 박승민 건을 이미 확인했다 (시연 자료)
-      for (final t in ['고래자리', '38.2°C', '+1.4°C 급상승', '09:51 재측정 예정', '4시간 9분 지남', '확인함', '재측정하기']) {
-        expect(find.descendant(of: card, matching: find.text(t)), findsOneWidget, reason: t);
-      }
-      // 열린 이상 건마다 카드 하나 (긴급 먼저)
-      expect(find.byType(UrgentVitalCard), findsNWidgets(h.repo.openCases.length));
-      expect(caseCard('이서준'), findsOneWidget);
+      final post = h.repo.entries.firstWhere((e) => e.residentId == rid('박승민') && e.measurementId != null);
+      final card = find.byKey(ValueKey('feed-${post.id}'));
+      await reveal(tester, card);
+      final m = h.repo.measurement(post.measurementId!);
+      expect(find.descendant(of: card, matching: find.text(diffWords(h.repo.diffOf(m)))), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('재측정하기')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('확인했어요')), findsNothing);
     });
 
-    testWidgets('요약 숫자 = 필터 칩 숫자 = 저장소', (tester) async {
-      final h = await pumpHandover(tester, user: nurse);
-      final s = tester.widget<ShiftSummaryCard>(find.byType(ShiftSummaryCard));
-      final openTasks = h.repo.entries.where((e) => e.task != null && !e.task!.done).length;
-      expect(s.urgent, h.repo.openCases.length);
-      expect(s.urgent, 2);
-      expect(s.todo, openTasks);
-      expect(s.missed, h.repo.missedTempResidents(clock).length);
-      expect(s.missed, greaterThan(0));
-      expect(s.unread, greaterThan(0));
-
-      expect(chipCount(tester, '할 일'), s.todo);
-      expect(chipCount(tester, '미확인'), s.unread);
-      expect(chipCount(tester, '모두'), greaterThanOrEqualTo(s.urgent + s.todo));
-      expect(chipCount(tester, '공지사항'), isNull);
-      expect(chipCount(tester, '별님 기록'), isNull);
-
-      // 카드를 누르면 확인 → 미확인이 하나 준다
-      final notice = find.text('오늘 10:00 목욕실 온수 보일러 점검 안내');
-      await reveal(tester, notice);
-      await tester.tap(notice);
+    testWidgets('복약 가이드: 생활 선생님은 보기만, 간호 선생님은 [블록 추가하기] → 글', (tester) async {
+      final h = await pumpHandover(tester);
+      await tester.tap(find.byType(MedGuideTile));
       await tester.pumpAndSettle();
-      await toTop(tester);
-      expect(tester.widget<ShiftSummaryCard>(find.byType(ShiftSummaryCard)).unread, s.unread - 1);
-      expect(chipCount(tester, '미확인'), s.unread - 1);
+      expect(find.byType(MedGuideScreen), findsOneWidget);
+      expect(find.byKey(const Key('med-add-block')), findsNothing, reason: '생활 선생님');
+      expect(find.text('복약 가이드는 간호 선생님과 관리자만 고칠 수 있어요.'), findsOneWidget);
+      expect(() => h.repo.saveMedGuide('x', by: me), throwsStateError);
+
+      h.container.read(currentUserProvider.notifier).state = nurse;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('med-add-block')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('med-add-text')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('med-block-text')), '아침 약은 식후 30분에 드려요.\n해열제는 간호 선생님께 먼저 물어봐 주세요.');
+      await tester.tap(find.byKey(const Key('med-block-save')));
+      await tester.pumpAndSettle();
+      expect(h.repo.medGuide!.body, startsWith('아침 약은'));
+      expect(h.repo.medGuide!.updatedBy, nurse);
+      expect(find.textContaining('해열제는 간호 선생님께'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(MedGuideScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('아침 약은 식후 30분에 드려요.'), findsOneWidget, reason: '타일에 첫 줄');
+      await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('[확인했어요] → 확인함, [재측정하기] → 퀵 체온', (tester) async {
+
+    testWidgets('[재측정하기] → 퀵 체온 → 다시 재면 그 글이 새 값 · 새 시각으로 바뀐다', (tester) async {
       final h = await pumpHandover(tester, user: 'choi_minho'); // 고래자리 배치
-      final caseId = h.repo.openCaseOf(rid('박승민'))!.id;
-      expect(h.repo.isAcknowledged(caseId, 'choi_minho'), isFalse);
-
-      final ack = find.descendant(of: caseCard('박승민'), matching: find.text('확인했어요'));
-      await reveal(tester, ack);
-      await tester.tap(ack);
-      await tester.pump();
-      expect(h.repo.isAcknowledged(caseId, 'choi_minho'), isTrue);
-      expect(find.text('확인했다고 알렸어요'), findsOneWidget);
-      await waitToast(tester);
-      expect(find.descendant(of: caseCard('박승민'), matching: find.text('확인함')), findsOneWidget);
-      expect(find.descendant(of: caseCard('박승민'), matching: find.text('확인했어요')), findsNothing);
-
-      await tester.tap(find.descendant(of: caseCard('박승민'), matching: find.text('재측정하기')));
+      final post = h.repo.entries.firstWhere((e) => e.residentId == rid('박승민') && e.measurementId != null);
+      final before = h.repo.entries.length;
+      final card = find.byKey(ValueKey('feed-${post.id}'));
+      await reveal(tester, card);
+      await tester.tap(find.descendant(of: card, matching: find.text('재측정하기')));
       await tester.pumpAndSettle();
       final qt = h.container.read(quickTempProvider);
       expect(qt.open, isTrue);
       expect(qt.residentId, rid('박승민'));
+      expect(qt.replaceEntryId, post.id);
+      h.container.read(quickTempProvider.notifier).setValue(372);
+      h.container.read(quickTempProvider.notifier).record();
+      final after = h.repo.entry(post.id);
+      expect(h.repo.entries.length, before, reason: '새 글이 아니라 그 글을 덮어쓴다');
+      expect(h.repo.measurement(after.measurementId!).value, 372);
+      expect(after.createdAt, clock);
+      expect(h.repo.entries.first.id, post.id, reason: '새 시각이라 맨 위');
     });
 
-    testWidgets('필터 칩이 아래 목록을 거른다', (tester) async {
-      await pumpHandover(tester, size: const Size(390, 3000), user: nurse);
-      expect(find.byType(UrgentVitalCard), findsNWidgets(2));
-      expect(find.byType(TodoRow), findsOneWidget);
-      expect(find.byType(ObservationFeedCard), findsWidgets);
-
-      await pickFilter(tester, '공지사항');
-      expect(find.byType(UrgentVitalCard), findsNothing);
-      expect(find.byType(TodoRow), findsNothing);
-      expect(find.byType(ObservationFeedCard), findsNothing);
-      expect(find.byType(VitalFeedCard), findsNothing);
-      expect(find.text('오늘 10:00 목욕실 온수 보일러 점검 안내'), findsOneWidget);
-      expect(find.byType(NoticeClassFeedCard), findsNWidgets(2));
-      expect(find.text('박지은 담임'), findsWidgets);
-
-      await pickFilter(tester, '할 일');
-      expect(find.byType(TodoRow), findsOneWidget);
-      expect(find.descendant(of: find.byType(TodoRow), matching: find.text('정현우')), findsOneWidget);
-      expect(find.byType(NoticeAllFeedCard), findsNothing);
-      expect(find.byType(ObservationFeedCard), findsNothing);
-
-      await pickFilter(tester, '별님 기록');
-      expect(find.byType(NoticeAllFeedCard), findsNothing);
-      expect(find.byType(NoticeClassFeedCard), findsNothing);
-      expect(find.byType(ObservationFeedCard), findsWidgets);
-      expect(find.byType(VitalFeedCard), findsWidgets);
-      expect(find.text('한나리'), findsOneWidget);
-
-      await pickFilter(tester, '미확인');
-      final unread = chipCount(tester, '미확인')!;
-      final shown = find.byType(TodoRow).evaluate().length +
-          find.byType(VitalFeedCard).evaluate().length +
-          find.byType(NoticeAllFeedCard).evaluate().length +
-          find.byType(NoticeClassFeedCard).evaluate().length +
-          find.byType(ObservationFeedCard).evaluate().length;
-      expect(shown, unread);
-      expect(find.byType(UrgentVitalCard), findsNothing);
-
-      await pickFilter(tester, '모두');
-      expect(find.byType(UrgentVitalCard), findsNWidgets(2));
+    testWidgets('확인해 주세요: 같은 반 담당 선생님에게만 알림 숫자 · [확인했어요] + 노란 느낌표, 누르면 사라짐', (tester) async {
+      final h = await pumpHandover(tester, size: const Size(390, 2400)); // 김하늘 (은하수자리 배치)
+      // 은하수자리 담당: 담임 이수진 + 배치 김하늘
+      expect(h.repo.teachersOf('milkyway'), containsAll(['lee_sujin', me]));
+      final post = h.repo.addEntry(Entry(
+          id: '', scope: EntryScope.resident, authorId: 'lee_sujin', kindLabel: '확인해 주세요', createdAt: clock,
+          classId: 'milkyway', residentId: rid('이서준'), body: '오늘 밤 약 꼭 확인해 주세요', needsConfirm: true));
+      await tester.pumpAndSettle();
+      expect(h.repo.pendingConfirmsFor(me).map((e) => e.id), [post.id]);
+      expect(h.repo.pendingConfirmsFor('lee_sujin'), isEmpty, reason: '쓴 사람은 아님');
+      expect(h.repo.pendingConfirmsFor('park_jieun'), isEmpty, reason: '다른 반 선생님은 아님');
+      expect(h.repo.badgeCount(me), greaterThanOrEqualTo(1));
+      final card = find.ancestor(of: find.text('"오늘 밤 약 꼭 확인해 주세요"'), matching: find.byType(ObservationFeedCard));
+      await toTop(tester);
+      expect(find.descendant(of: card, matching: find.byKey(const Key('confirm-mark'))), findsOneWidget);
+      await tester.tap(find.descendant(of: card, matching: find.byKey(const Key('confirm-button'))));
+      await tester.pumpAndSettle();
+      expect(h.repo.isConfirmed(post.id, me), isTrue);
+      expect(find.descendant(of: card, matching: find.byKey(const Key('confirm-mark'))), findsNothing, reason: '한 번 누르면 느낌표가 사라진다');
+      expect(find.descendant(of: card, matching: find.text('확인함')), findsOneWidget);
+      expect(h.repo.pendingConfirmsFor(me), isEmpty);
+      await tester.pump(const Duration(seconds: 3));
     });
+
 
     testWidgets('할 일 [완료] (체온 할 일) → 그 별님으로 퀵 체온', (tester) async {
       final h = await pumpHandover(tester, user: nurse);
@@ -248,22 +233,61 @@ void main() {
       expect(row, findsNothing);
     });
 
-    testWidgets('관찰 기록 좋아요 · 이름 → 별님카드', (tester) async {
+    testWidgets('관찰 기록: 좋아요 없음 · 이름 → 별님카드', (tester) async {
       final h = await pumpHandover(tester, user: nurse);
       final nari = h.repo.entries.firstWhere((e) => e.residentId == rid('한나리') && e.createdAt.day == clock.day);
-      expect(h.repo.likesOf(nari.id).length, 2);
       final card = find.ancestor(of: find.text('한나리'), matching: find.byType(ObservationFeedCard));
       await reveal(tester, card);
-      await tester.tap(find.descendant(of: card, matching: find.text('2명')));
-      await tester.pumpAndSettle();
-      expect(h.repo.likesOf(nari.id), contains(nurse));
-      expect(find.descendant(of: card, matching: find.text('3명')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.byIcon(Icons.thumb_up_rounded)), findsNothing);
 
       await tester.tap(find.descendant(of: card, matching: find.text('한나리')));
       await tester.pumpAndSettle();
       expect(h.container.read(mobileTabProvider), 1);
       expect(h.container.read(residentCardTargetProvider), rid('한나리'));
       expect(h.repo.isRead(nari.id, nurse), isTrue);
+    });
+
+    testWidgets('내 글: 누르면 한 화면 · [수정] · [삭제] (다른 사람 글엔 ⋯ 없음)', (tester) async {
+      final h = await pumpHandover(tester, user: nurse);
+      final other = h.repo.entries.firstWhere((e) => e.residentId == rid('한나리') && e.createdAt.day == clock.day);
+      expect(other.authorId, isNot(nurse));
+      final otherCard = find.ancestor(of: find.textContaining(other.body!.substring(0, 10)), matching: find.byType(ObservationFeedCard));
+      await reveal(tester, otherCard);
+      expect(find.descendant(of: otherCard, matching: find.byKey(const Key('post-more'))), findsNothing, reason: '다른 사람 글');
+
+      // 내가 쓴 글에는 ⋯ 가 있다
+      final nari = h.repo.addEntry(Entry(
+          id: '', scope: EntryScope.resident, authorId: nurse, kindLabel: '관찰 기록', createdAt: clock,
+          classId: 'aquarius', residentId: rid('한나리'), body: '내가 쓴 관찰 기록'));
+      await tester.pumpAndSettle();
+      await toTop(tester);
+      final card = find.ancestor(of: find.textContaining('내가 쓴 관찰 기록'), matching: find.byType(ObservationFeedCard));
+      await reveal(tester, card);
+      expect(find.descendant(of: card, matching: find.byKey(const Key('post-more'))), findsOneWidget);
+
+      // 카드를 누르면 글 한 화면 → [수정]
+      await tester.tap(find.descendant(of: card, matching: find.textContaining('내가 쓴 관찰 기록')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryDetailScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('detail-edit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('post-edit-body')), '고친 관찰 내용');
+      await tester.tap(find.byKey(const Key('post-edit-save')));
+      await tester.pumpAndSettle();
+      expect(h.repo.entry(nari.id).body, '고친 관찰 내용');
+      expect(find.text('고친 관찰 내용'), findsOneWidget);
+      expect(find.textContaining('수정됨'), findsOneWidget);
+
+      // [삭제] → 확인 → 목록으로 돌아오고 글이 사라진다 (저장소에는 숨김 표시로 남음)
+      await tester.ensureVisible(find.byKey(const Key('detail-delete')));
+      await tester.tap(find.byKey(const Key('detail-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('post-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryDetailScreen), findsNothing);
+      expect(h.repo.entry(nari.id).isDeleted, isTrue);
+      expect(find.text('고친 관찰 내용'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('기록하기 → 별님 기록 저장 → 최신 기록 맨 위', (tester) async {
@@ -300,85 +324,57 @@ void main() {
       expect(tester.widget(firstFeed).key, ValueKey('feed-${saved.id}'));
     });
 
-    testWidgets('기록하기 → 반 공지 저장', (tester) async {
-      final h = await pumpHandover(tester);
+    testWidgets('기록하기: [관찰 기록] · [확인해 주세요] · 어느 반 · 어떤 별님 · 내용만 (공지 · 빠른 문구 · 할 일 없음)', (tester) async {
+      await pumpHandover(tester);
       await tester.tap(find.text('기록하기'));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(WriteSheet), matching: find.text('반 공지')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '은하수자리 저녁 목욕은 18:00에 해요.');
-      await tester.tap(find.text('저장하기'));
-      await tester.pump();
-      final saved = h.repo.entries.firstWhere((e) => e.body == '은하수자리 저녁 목욕은 18:00에 해요.');
-      expect(saved.scope, EntryScope.classScope);
-      expect(saved.classId, 'milkyway');
-      await waitToast(tester);
-      await pickFilter(tester, '공지사항');
-      expect(find.ancestor(of: find.textContaining('저녁 목욕은 18:00에'), matching: find.byType(NoticeClassFeedCard)), findsOneWidget);
+      final sheet = find.byType(WriteSheet);
+      for (final t in ['관찰 기록', '확인해 주세요', '어느 반인가요?', '어떤 별님인가요?', '내용']) {
+        expect(find.descendant(of: sheet, matching: find.text(t)), findsOneWidget, reason: t);
+      }
+      for (final t in ['무엇을 남길까요?', '반 공지', '전체 공지', '다 드심', '할 일로 넘기기']) {
+        expect(find.descendant(of: sheet, matching: find.text(t)), findsNothing, reason: t);
+      }
     });
 
-    testWidgets('근무조 요약 시트 → 서명', (tester) async {
-      final h = await pumpHandover(tester, user: 'choi_minho');
-      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-      await tester.pumpAndSettle();
-      expect(find.byType(ShiftSheet), findsOneWidget);
-      final sheet = find.byType(ShiftSheet);
-      expect(find.descendant(of: sheet, matching: find.text('오전 근무조 인계')), findsOneWidget);
-      expect(find.descendant(of: sheet, matching: find.text('근무조 4명')), findsOneWidget);
-      expect(find.descendant(of: sheet, matching: find.textContaining('최민호')), findsOneWidget);
-
-      final shift = h.repo.shiftAt(clock, staffId: 'choi_minho')!;
-      expect(h.repo.hasSigned(shift.id, 'choi_minho'), isFalse);
-      await tester.tap(find.text('인계 확인 서명'));
-      await tester.pump();
-      expect(h.repo.hasSigned(shift.id, 'choi_minho'), isTrue);
-      await waitToast(tester);
-      expect(find.text('서명했어요 · 14:00'), findsOneWidget);
-    });
-  });
-
-  group('개발 DB', () {
-    testWidgets('빈 자리마다 예시 카드 → 기록 하나 저장하면 그 자리 예시가 사라진다', (tester) async {
-      final h = await pumpHandover(tester, dataset: Dataset.dev, size: const Size(390, 2000));
-      expect(h.repo.isDev, isTrue);
-      expect(find.byType(ExampleWrap), findsNWidgets(3));
-      expect(find.descendant(of: find.byType(ExampleWrap), matching: find.byType(UrgentVitalCard)), findsOneWidget);
-      expect(find.descendant(of: find.byType(ExampleWrap), matching: find.byType(TodoRow)), findsOneWidget);
-      expect(find.descendant(of: find.byType(ExampleWrap), matching: find.byType(ObservationFeedCard)), findsOneWidget);
-      expect(find.text('최신 기록'), findsOneWidget);
-      // 예시를 뺀 실제 숫자는 0 (체온 미기록은 예시 별님 일정으로 계산)
-      final s = tester.widget<ShiftSummaryCard>(find.byType(ShiftSummaryCard));
-      expect([s.urgent, s.todo, s.unread], [0, 0, 0]);
-
+    testWidgets('[확인해 주세요]로 쓰면: 글에 [확인했어요] · 같은 반 선생님 알림 숫자 → 알림 목록에서 [확인했어요]', (tester) async {
+      final h = await pumpHandover(tester, size: const Size(390, 2400)); // 김하늘 (은하수자리)
       await tester.tap(find.text('기록하기'));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(WriteSheet), matching: find.text('예시 별님')));
+      await tester.tap(find.byKey(const ValueKey('write-kind-확인해 주세요')));
+      await tester.tap(find.descendant(of: find.byType(WriteSheet), matching: find.text('이서준')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '점심을 다 드셨어요.');
-      await tester.tap(find.text('저장하기'));
+      await tester.enterText(find.byKey(const Key('write-body')), '저녁 약 드셨는지 확인해 주세요');
+      await tester.tap(find.byKey(const Key('write-save')));
       await tester.pump();
+      final post = h.repo.entries.firstWhere((e) => e.body == '저녁 약 드셨는지 확인해 주세요');
+      expect(post.needsConfirm, isTrue);
+      expect(post.kindLabel, '확인해 주세요');
       await waitToast(tester);
+      await toTop(tester);
+      // 쓴 사람: [확인했어요] 대신 아직 확인 안 한 사람 이름, 느낌표 없음
+      expect(find.descendant(of: find.ancestor(of: find.text('"저녁 약 드셨는지 확인해 주세요"'), matching: find.byType(ObservationFeedCard)), matching: find.text('이수진 확인 전')), findsOneWidget);
+      final card = find.ancestor(of: find.text('"저녁 약 드셨는지 확인해 주세요"'), matching: find.byType(ObservationFeedCard));
+      expect(find.descendant(of: card, matching: find.byKey(const Key('confirm-button'))), findsNothing, reason: '내가 올린 글에는 버튼이 없다');
+      expect(find.descendant(of: card, matching: find.byKey(const Key('confirm-mark'))), findsNothing);
+      expect(h.repo.badgeCount(me), 0);
 
-      expect(find.descendant(of: find.byType(ExampleWrap), matching: find.byType(ObservationFeedCard)), findsNothing);
-      expect(find.byType(ExampleWrap), findsNWidgets(2));
-      expect(find.text('"점심을 다 드셨어요."'), findsOneWidget);
-    });
-
-    testWidgets('예시 카드의 버튼은 눌리지 않는다', (tester) async {
-      final h = await pumpHandover(tester, dataset: Dataset.dev, size: const Size(390, 2000));
-      await tester.tap(find.descendant(of: find.byType(ExampleWrap), matching: find.text('재측정하기')), warnIfMissed: false);
+      // 같은 반 담임 이수진: 알림 숫자 1 · 글에 노란 느낌표 · 알림 목록에서 [확인했어요]
+      h.container.read(currentUserProvider.notifier).state = 'lee_sujin';
       await tester.pumpAndSettle();
-      expect(h.container.read(quickTempProvider).open, isFalse);
+      expect(h.repo.badgeCount('lee_sujin'), 1);
+      expect(find.descendant(of: card, matching: find.byKey(const Key('confirm-mark'))), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('notice-badge')), matching: find.text('1')), findsOneWidget);
+      await tester.tap(find.byTooltip('알림'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('notice-confirm-${post.id}')));
+      await tester.pumpAndSettle();
+      expect(h.repo.isConfirmed(post.id, 'lee_sujin'), isTrue);
+      expect(h.repo.badgeCount('lee_sujin'), 0);
     });
 
-    testWidgets('근무조가 없으면 시트에 예시 한 줄', (tester) async {
-      await pumpHandover(tester, dataset: Dataset.dev);
-      await tester.tap(find.byType(ShiftSummaryCard));
-      await tester.pumpAndSettle();
-      expect(find.text('근무조가 아직 정해지지 않았어요'), findsOneWidget);
-      expect(find.descendant(of: find.byType(ShiftSheet), matching: find.byType(ExampleWrap)), findsOneWidget);
-    });
   });
+
 
   group('작은 폰 360×640', () {
     testWidgets('목록 · 시트가 넘치지 않는다', (tester) async {
@@ -389,58 +385,51 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.byType(ObservationFeedCard), findsWidgets);
-      for (final f in ['미확인', '할 일', '공지사항', '별님 기록', '모두']) {
-        await tester.drag(vList, const Offset(0, 6000));
-        await tester.pumpAndSettle();
-        await pickFilter(tester, f);
-      }
-
-      await tester.tap(find.byType(ShiftSummaryCard));
-      await tester.pumpAndSettle();
-      expect(find.byType(ShiftSheet), findsOneWidget);
-      Navigator.of(tester.element(find.byType(ShiftSheet))).pop();
+      await tester.drag(vList, const Offset(0, 6000));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('기록하기'));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(WriteSheet), matching: find.text('반 공지')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(WriteSheet), matching: find.text('전체 공지')));
+      await tester.tap(find.byKey(const ValueKey('write-kind-확인해 주세요')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('개발 DB도 넘치지 않는다', (tester) async {
-      await pumpHandover(tester, dataset: Dataset.dev, size: const Size(360, 640));
-      for (var i = 0; i < 4; i++) {
-        await tester.drag(vList, const Offset(0, -400));
-        await tester.pumpAndSettle();
-      }
-      expect(tester.takeException(), isNull);
-    });
+  });
+
+  testWidgets('최신 기록은 오늘 하루치만, [이전 기록 더보기]마다 20개씩 더', (tester) async {
+    final h = await pumpHandover(tester, user: nurse, size: const Size(390, 20000));
+    final today = DateTime(clock.year, clock.month, clock.day);
+    final d = HandoverData(h.repo, nurse, clock);
+    final all = d.viewFor(HoFilter.all).feed;
+    final older = all.where((e) => e.createdAt.isBefore(today)).toList();
+    expect(older, isNotEmpty, reason: '시연 DB에 어제 기록이 있다');
+    bool shownCard(Entry e) => find.byKey(ValueKey('feed-${e.id}')).evaluate().isNotEmpty;
+    expect(older.any(shownCard), isFalse, reason: '처음엔 오늘 기록만');
+    expect(all.where((e) => !e.createdAt.isBefore(today)).every(shownCard), isTrue);
+    await tester.ensureVisible(find.byKey(const Key('feed-more')));
+    await tester.tap(find.byKey(const Key('feed-more')));
+    await tester.pumpAndSettle();
+    expect(older.take(20).every(shownCard), isTrue);
+    expect(older.skip(20).any(shownCard), isFalse);
   });
 
   testWidgets('이름 옆 동그란 프로필 사진: 사진이 있으면 사진, 없으면 이름 두 글자', (tester) async {
-    final h = await pumpHandover(tester, user: nurse);
+    final h = await pumpHandover(tester, user: nurse, size: const Size(390, 6000));
     final seojun = rid('이서준');
     final withPhoto = find.byWidgetPredicate((w) => w is ResidentCircle && w.url == h.repo.profilePhotoOf(seojun)!.url);
-    expect(withPhoto, findsWidgets, reason: '이서준 긴급 카드');
+    expect(withPhoto, findsWidgets, reason: '이서준 체온 글');
     expect(find.byWidgetPredicate((w) => w is ResidentCircle && w.url == null && w.label == '승민'), findsWidgets,
         reason: '박승민은 사진이 없어 이름 두 글자');
   });
 
   testWidgets('내 담당 반만: 김하늘(은하수자리)은 은하수자리 기록 + 전체 공지만', (tester) async {
-    final h = await pumpHandover(tester, size: const Size(390, 3000));
-    expect(find.textContaining('은하수자리 6명'), findsOneWidget);
-    expect(caseCard('이서준'), findsOneWidget);
-    expect(caseCard('박승민'), findsNothing, reason: '고래자리');
+    final h = await pumpHandover(tester, size: const Size(390, 6000));
+    expect(find.text('이서준'), findsWidgets);
+    expect(find.text('박승민'), findsNothing, reason: '고래자리');
     expect(find.text('한나리'), findsNothing, reason: '물병자리');
     expect(find.text('정현우'), findsNothing, reason: '양자리');
     expect(find.text('오늘 10:00 목욕실 온수 보일러 점검 안내'), findsOneWidget, reason: '전체 공지는 모두에게');
-    final s = tester.widget<ShiftSummaryCard>(find.byType(ShiftSummaryCard));
-    expect(s.urgent, 1);
-    final mine = h.repo.myClasses(me);
-    expect(mine, {'milkyway'});
-    expect(s.missed, h.repo.missedTempResidents(clock).where((r) => r.classId == 'milkyway').length);
+    expect(h.repo.myClasses(me), {'milkyway'});
   });
 }

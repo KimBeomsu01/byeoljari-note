@@ -1,5 +1,6 @@
 // PC 웹 틀 (Claude Design PC 01~04 공통): 왼쪽 레일 80 + 위쪽 머리 64 + 가운데 내용 (최대 1720).
-// 화면: 통합 관제 현황판 · 통합 일정 관리 · 의료 호출함(간호사) · 의료진 협진 포털(의사).
+// /pc = 관리자 페이지: 별님 관리 · 선생님 관리(가입 승인) · 관리 기록. /doctor = 의료진 협진 포털(의사).
+// (예전 현황판 · 일정 · 의료 호출함 화면은 /pc 에서 쓰지 않는다.)
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,19 +11,18 @@ import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
-import 'pc_calls_page.dart';
-import 'pc_dashboard_page.dart';
+import 'pc_admin_pages.dart';
 import 'pc_doctor_page.dart';
-import 'pc_schedule_page.dart';
 
-enum PcPage { dashboard, schedule, calls, doctor }
+/// [calls]: 예전 의료 호출함 자리 (이제 /pc 에 없다, 별님 관리로 간다).
+enum PcPage { residents, teachers, medGuide, logs, doctor, calls }
 
 /// 지금 PC 화면.
 final pcPageProvider = NotifierProvider<PcPageNotifier, PcPage>(PcPageNotifier.new);
 
 class PcPageNotifier extends Notifier<PcPage> {
   @override
-  PcPage build() => PcPage.dashboard;
+  PcPage build() => PcPage.residents;
   void go(PcPage p) => state = p;
 }
 
@@ -49,12 +49,13 @@ class PcShell extends ConsumerWidget {
     // 의료진 주소(/doctor)이거나 의사 계정이면 협진 포털만
     final isDoctor = ref.watch(screenKindProvider) == 'doctor' || repo.staff(me).role == Role.doctor;
     // 의사 계정은 협진 포털, 그 밖에는 의사 포털 대신 의료 호출함
-    final shown = isDoctor ? PcPage.doctor : (page == PcPage.doctor ? PcPage.calls : page);
+    final shown = isDoctor ? PcPage.doctor : (page == PcPage.doctor || page == PcPage.calls ? PcPage.residents : page);
 
     final body = switch (shown) {
-      PcPage.dashboard => const PcDashboardPage(),
-      PcPage.schedule => const PcSchedulePage(),
-      PcPage.calls => const PcCallsPage(),
+      PcPage.residents || PcPage.calls => const PcResidentsPage(),
+      PcPage.teachers => const PcTeachersPage(),
+      PcPage.medGuide => const PcMedGuidePage(),
+      PcPage.logs => const PcLogsPage(),
       PcPage.doctor => const PcDoctorPage(),
     };
 
@@ -90,7 +91,7 @@ class _Rail extends ConsumerWidget {
     final repo = ref.watch(repoProvider);
     final me = ref.watch(currentUserProvider);
     // 알림 수: 의사 = 별님 채팅방 안 읽은 글 + 새 호출, 간호사 = 새 호출 + 의료진 채팅 안 읽은 글
-    final openCalls = isDoctor ? repo.doctorUnread(me) : repo.nurseUnread(me);
+    final openCalls = isDoctor ? repo.doctorUnread(me) : 0;
     Widget nav(PcPage p, IconData icon, String title, {int badge = 0}) {
       final on = page == p;
       return Tooltip(
@@ -151,11 +152,13 @@ class _Rail extends ConsumerWidget {
         if (isDoctor)
           nav(PcPage.doctor, Icons.medical_services_rounded, '의료진 협진 포털', badge: openCalls)
         else ...[
-          nav(PcPage.dashboard, Icons.space_dashboard_rounded, '전체 현황판'),
+          nav(PcPage.residents, Icons.groups_2_rounded, '별님 관리'),
           const SizedBox(height: 8),
-          nav(PcPage.schedule, Icons.calendar_month_rounded, '일정 관리'),
+          nav(PcPage.teachers, Icons.how_to_reg_rounded, '선생님 관리 · 가입 승인'),
           const SizedBox(height: 8),
-          nav(PcPage.calls, Icons.medical_services_rounded, '의료 호출함', badge: openCalls),
+          nav(PcPage.medGuide, Icons.medication_rounded, '복약 가이드'),
+          const SizedBox(height: 8),
+          nav(PcPage.logs, Icons.history_rounded, '관리 기록'),
         ],
         const Spacer(),
         Tooltip(
@@ -245,12 +248,12 @@ class _HeaderState extends ConsumerState<_Header> {
         const SizedBox(width: 4),
         sep,
         const SizedBox(width: 4),
-        Text(widget.isDoctor ? '의료진 전용 협진 포털' : '오피스 웹',
+        Text(widget.isDoctor ? '의료진 전용 협진 포털' : '관리자 페이지',
             style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w500, color: Ds.gray700)),
         const SizedBox(width: 4),
         sep,
         const SizedBox(width: 4),
-        const Text('실시간 임상 관리', style: TextStyle(fontSize: T.body, fontWeight: FontWeight.w600, color: Ds.blue500)),
+        Text(widget.isDoctor ? '실시간 임상 관리' : '별님 · 선생님 관리', style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w600, color: Ds.blue500)),
         const SizedBox(width: 16),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

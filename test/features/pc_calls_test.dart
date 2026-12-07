@@ -1,7 +1,5 @@
 // PC 의료 호출 흐름: 앱 간호쌤 호출 → 의료 호출함(간호사) → 의료진 채팅으로 보내기 → 의료진 협진 포털(의사).
 // 채팅함은 목록 사이에서 아래로 펼쳐진다. 간호사 = 의료진별 방, 의사 = 별님별 방. 오른쪽 처방 기록은 날짜순.
-import 'package:byeoljari_note/core/ds.dart';
-import 'package:byeoljari_note/core/models.dart';
 import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/seed.dart' as seed;
@@ -256,24 +254,7 @@ void main() {
     await waitToast(tester);
   });
 
-  testWidgets('개발 DB: 호출함 · 처방 기록 자리에 예시, 호출이 생기면 호출함 예시가 사라진다', (tester) async {
-    screen(tester);
-    final repo = InMemoryRepository(dataset: Dataset.dev, clock: () => clock);
-    await pumpPc(tester, repo);
-    expect(find.byType(ExampleWrap), findsNWidgets(2));
-    repo.requestCall(residentId: 'ex_resident', level: CallLevel.general, by: 'ex_care', summary: '식욕 부진 확인 의뢰');
-    await tester.pumpAndSettle();
-    expect(find.text('식욕 부진 확인 의뢰'), findsOneWidget);
-    expect(find.byType(ExampleWrap), findsOneWidget, reason: '처방 기록 예시만 남는다');
-    await waitToast(tester);
-  });
 
-  testWidgets('개발 DB 의사 포털: 호출함 · 처방 작성 자리에 예시', (tester) async {
-    screen(tester);
-    final repo = InMemoryRepository(dataset: Dataset.dev, clock: () => clock);
-    await pumpPc(tester, repo, user: 'ex_doctor', doctor: ValueNotifier(true));
-    expect(find.byType(ExampleWrap), findsNWidgets(2));
-  });
 
   for (final w in [1280.0, 1920.0]) {
     testWidgets('폭 ${w.toInt()}에서 넘치지 않는다 (간호사 · 의사, 채팅 펼침)', (tester) async {

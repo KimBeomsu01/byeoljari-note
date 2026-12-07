@@ -4,11 +4,13 @@
 // 아래에 떠 있는 ActionBar: [기록 남기기] + 필터. 탭 바는 app.dart가 그린다 (탭 모드일 때).
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app.dart' show residentCardTargetProvider;
+import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
 import '../../core/providers.dart';
@@ -44,6 +46,10 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
   PeriodFilter _period = PeriodFilter.all;
   final _search = TextEditingController();
 
+  /// 타임라인: 처음엔 오늘 기록만, [이전 기록 더보기]마다 20개씩 더. 별님을 바꾸면 다시 오늘만.
+  static const _pageSize = 20;
+  int _older = 0;
+
   bool get _isTab => widget.residentId == null;
 
   @override
@@ -64,6 +70,7 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
     setState(() {
       _residentId = id;
       _classId = null;
+      _older = 0;
     });
     // 탭에서는 다른 화면의 "별님카드로 가기"와 같은 값을 쓴다.
     if (_isTab) ref.read(residentCardTargetProvider.notifier).show(id);
@@ -91,11 +98,6 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
       return rs.firstWhere((r) => repo.openCaseOf(r.id) != null, orElse: () => rs.first);
     }
     return null;
-  }
-
-  String get _tuneLabel {
-    final parts = [if (_kind != KindFilter.all) _kind.short, if (_period != PeriodFilter.all) _period.short];
-    return parts.isEmpty ? '전체' : parts.join(' · ');
   }
 
   bool get _tuneActive => _kind != KindFilter.all || _period != PeriodFilter.all;
@@ -149,8 +151,11 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
       final all = buildTimeline(repo, r.id, now);
       final queried =
           all.where((x) => matchesQuery(x, repo, now, kind: _kind, period: _period, text: _search.text)).toList();
-      final shown = queried.where((x) => matchesChip(x, _chip)).toList();
-      int count(ChipFilter f) => queried.where((x) => matchesChip(x, f)).length;
+      final matched = queried.where((x) => matchesChip(x, _chip)).toList();
+      final today = DateTime(now.year, now.month, now.day);
+      final todayCount = matched.takeWhile((x) => !x.at.isBefore(today)).length;
+      final shown = matched.take(todayCount + _older).toList();
+      final hiddenOlder = matched.length - shown.length;
       final unread = repo.archiveEntriesOf(r.id).where((e) => !repo.isRead(e.id, me)).toList();
 
       content.addAll([
@@ -158,46 +163,9 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
           repo: repo,
           resident: r,
           now: now,
-          onOpenGuide: () => showGuideSheet(context, repo, r),
           onOpenPhotos: () => openPhotoHistory(context, r.id),
         ),
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _SearchField(controller: _search),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(children: [
-              _FilterChip(
-                key: const Key('rc-chip-all'),
-                label: '모두',
-                count: count(ChipFilter.all),
-                selected: _chip == ChipFilter.all,
-                onTap: () => setState(() => _chip = ChipFilter.all),
-              ),
-              const SizedBox(width: 8),
-              _FilterChip(
-                key: const Key('rc-chip-resident'),
-                label: r.name,
-                count: count(ChipFilter.resident),
-                selected: _chip == ChipFilter.resident,
-                onTap: () => setState(() => _chip = ChipFilter.resident),
-              ),
-              const SizedBox(width: 8),
-              _FilterChip(
-                key: const Key('rc-chip-notice'),
-                label: '반 공지',
-                count: count(ChipFilter.notice),
-                selected: _chip == ChipFilter.notice,
-                onTap: () => setState(() => _chip = ChipFilter.notice),
-              ),
-              const SizedBox(width: 8),
-              Container(width: 1, height: 14, margin: const EdgeInsets.symmetric(horizontal: 2), color: Ds.gray300),
-              const SizedBox(width: 8),
-              _TuneButton(key: const Key('rc-tune'), label: _tuneLabel, active: _tuneActive, onTap: _openFilter),
-            ]),
-          ),
-        ]),
+        _SearchField(controller: _search),
         if (unread.isNotEmpty)
           NewRecordBanner(
             count: unread.length,
@@ -208,17 +176,26 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
               }
             },
           ),
-        if (all.isEmpty && repo.isDev)
-          const ExampleTimelineCard()
-        else if (all.isEmpty)
+        if (all.isEmpty)
           const _EmptyNote('아직 남긴 기록이 없어요')
-        else if (shown.isEmpty)
+        else if (matched.isEmpty)
           const _EmptyNote('조건에 맞는 기록이 없어요')
-        else
-          ResidentTimeline(records: shown, repo: repo, now: now, classId: r.classId),
+        else ...[
+          if (shown.isEmpty) const _EmptyNote('오늘 기록은 아직 없어요') else ResidentTimeline(records: shown, repo: repo, now: now, classId: r.classId),
+          if (hiddenOlder > 0)
+            DsButton(
+              '이전 기록 더보기 (${hiddenOlder < _pageSize ? hiddenOlder : _pageSize}개)',
+              key: const Key('rc-more'),
+              kind: DsButtonKind.gray,
+              height: 48,
+              expand: true,
+              onPressed: () => setState(() => _older += _pageSize),
+            ),
+        ],
       ]);
     } else {
-      content.add(_EmptyNote(classes.isEmpty ? '아직 등록된 반이 없어요' : '이 반에는 아직 별님이 없어요'));
+      // 별님이 없으면 비워 둔다 (예시 별님은 없다). 반이 없으면 만드는 곳만 알려 준다.
+      if (classes.isEmpty) content.add(const _EmptyNote('관리자 페이지에서 별님반을 먼저 만들어 주세요'));
     }
 
     return Scaffold(
@@ -249,27 +226,36 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
                     ),
                   _SwipeZone(
                     key: const Key('rc-class-dial'),
+                    cell: _ClassDial.cellWidth,
+                    index: math.max(0, classes.indexWhere((c) => c.id == classId)),
+                    count: classes.length <= 2 ? 1 : classes.length,
                     onStep: (d) {
                       final i = classes.indexWhere((c) => c.id == classId);
                       if (classes.isEmpty) return;
                       final next = (i + d).clamp(0, classes.length - 1);
                       if (next != i) _selectClass(repo, classes[next].id);
                     },
-                    child: _ClassDial(classes: classes, selectedId: classId, onPick: (id) => _selectClass(repo, id)),
+                    builder: (dx, dragging) => _ClassDial(
+                        classes: classes, selectedId: classId, onPick: (id) => _selectClass(repo, id), dragDx: dx, dragging: dragging),
                   ),
                   _SwipeZone(
                     key: const Key('rc-resident-dial'),
+                    cell: _ResidentDial.cellWidth,
+                    index: math.max(0, residents.indexWhere((x) => x.id == sel?.id)),
+                    count: math.max(1, residents.length),
                     onStep: (d) {
                       if (residents.isEmpty) return;
                       final i = math.max(0, residents.indexWhere((x) => x.id == sel?.id));
                       final next = (i + d).clamp(0, residents.length - 1);
                       if (next != i) _selectResident(residents[next].id);
                     },
-                    child: _ResidentDial(
+                    builder: (dx, dragging) => _ResidentDial(
                         residents: residents,
                         selectedId: sel?.id,
                         onPick: _selectResident,
-                        photoOf: (id) => repo.profilePhotoOf(id)?.url),
+                        photoOf: (id) => repo.profilePhotoOf(id)?.url,
+                        dragDx: dx,
+                        dragging: dragging),
                   ),
                 ]),
               ),
@@ -302,37 +288,79 @@ class _ResidentCardScreenState extends ConsumerState<ResidentCardScreen> {
 
 // ── 반 · 별님 다이얼 (SelectionGestureArea)
 
-/// 좌우로 44만큼 밀 때마다 한 칸씩 넘긴다 (d = +1 다음, −1 이전). 세로 밀기는 화면 스크롤로 간다.
+/// 다이얼 밀기: 끄는 동안 줄이 손가락을 그대로 따라오고(양 끝에서는 덜 따라옴), 놓으면 끈 거리 + 손 떼는 속도로
+/// 몇 칸 갈지 정해 그 칸으로 미끄러져 멈춘다. 칸을 지날 때마다 살짝 진동. 세로 밀기는 화면 스크롤로 간다.
 class _SwipeZone extends StatefulWidget {
-  const _SwipeZone({super.key, required this.onStep, required this.child});
+  const _SwipeZone({super.key, required this.cell, required this.index, required this.count, required this.onStep, required this.builder});
+  final double cell;
+  final int index;
+  final int count;
+
+  /// [d]칸 옮기기 (+ 다음, − 이전).
   final ValueChanged<int> onStep;
-  final Widget child;
+  final Widget Function(double dx, bool dragging) builder;
 
   @override
   State<_SwipeZone> createState() => _SwipeZoneState();
 }
 
 class _SwipeZoneState extends State<_SwipeZone> {
-  double _acc = 0;
+  double _dx = 0;
+  bool _dragging = false;
+  int _lastTick = 0;
+
+  void _update(DragUpdateDetails d) {
+    var next = _dx + (d.primaryDelta ?? d.delta.dx);
+    // 첫 칸에서 오른쪽, 마지막 칸에서 왼쪽으로는 덜 따라온다 (고무줄처럼)
+    final maxRight = widget.index * widget.cell;
+    final maxLeft = -(widget.count - 1 - widget.index) * widget.cell;
+    if (next > maxRight) next = maxRight + (next - maxRight) * 0.35;
+    if (next < maxLeft) next = maxLeft + (next - maxLeft) * 0.35;
+    final tick = (-next / widget.cell).round();
+    if (tick != _lastTick) {
+      _lastTick = tick;
+      HapticFeedback.selectionClick();
+    }
+    setState(() => _dx = next);
+  }
+
+  void _end(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    // 던진 속도만큼 조금 더 간다
+    final projected = _dx + v * 0.12;
+    final steps = (-projected / widget.cell).round().clamp(-widget.index, widget.count - 1 - widget.index);
+    setState(() {
+      _dragging = false;
+      _dx = 0;
+    });
+    if (steps != 0) widget.onStep(steps);
+  }
 
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => _acc = 0,
-        onHorizontalDragUpdate: (d) {
-          _acc += d.primaryDelta ?? d.delta.dx;
-          if (_acc.abs() >= 44) {
-            widget.onStep(_acc < 0 ? 1 : -1);
-            _acc = 0;
-          }
-        },
-        child: widget.child,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: (_) => setState(() {
+          _dragging = true;
+          _dx = 0;
+          _lastTick = 0;
+        }),
+        onHorizontalDragUpdate: _update,
+        onHorizontalDragEnd: _end,
+        onHorizontalDragCancel: () => setState(() {
+          _dragging = false;
+          _dx = 0;
+        }),
+        child: widget.builder(_dx, _dragging),
       );
 }
 
 /// ClassDial: 칸 폭 116, 고른 반이 가운데 (반이 2개 이하면 묶어서 가운데).
 class _ClassDial extends StatelessWidget {
-  const _ClassDial({required this.classes, required this.selectedId, required this.onPick});
+  const _ClassDial({required this.classes, required this.selectedId, required this.onPick, this.dragDx = 0, this.dragging = false});
+  final double dragDx;
+  final bool dragging;
+  static const double cellWidth = _w;
   final List<Class> classes;
   final String? selectedId;
   final ValueChanged<String> onPick;
@@ -352,9 +380,9 @@ class _ClassDial extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, c) => Stack(clipBehavior: Clip.hardEdge, children: [
             AnimatedPositioned(
-              duration: _dialMove,
+              duration: dragging ? Duration.zero : _dialMove,
               curve: _dialCurve,
-              left: c.maxWidth / 2 - x,
+              left: c.maxWidth / 2 - x + (n <= 2 ? 0 : dragDx),
               top: 12,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 for (final cls in classes)
@@ -407,7 +435,11 @@ class _ClassButton extends StatelessWidget {
 
 /// ResidentDial: 칸 폭 68, 고른 별님이 늘 가운데. 프로필 사진이 있으면 사진, 없으면 이름 두 글자.
 class _ResidentDial extends StatelessWidget {
-  const _ResidentDial({required this.residents, required this.selectedId, required this.onPick, this.photoOf = _noPhoto});
+  const _ResidentDial(
+      {required this.residents, required this.selectedId, required this.onPick, this.photoOf = _noPhoto, this.dragDx = 0, this.dragging = false});
+  final double dragDx;
+  final bool dragging;
+  static const double cellWidth = _w;
 
   static String? _noPhoto(String _) => null;
   final List<Resident> residents;
@@ -437,9 +469,9 @@ class _ResidentDial extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, c) => Stack(clipBehavior: Clip.hardEdge, children: [
             AnimatedPositioned(
-              duration: _dialMove,
+              duration: dragging ? Duration.zero : _dialMove,
               curve: _dialCurve,
-              left: c.maxWidth / 2 - (ri * _w + _w / 2),
+              left: c.maxWidth / 2 - (ri * _w + _w / 2) + dragDx,
               top: 8,
               child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 for (final r in residents)
@@ -578,95 +610,7 @@ class _SearchField extends StatelessWidget {
 }
 
 /// 필터 칩 (36, 글자 13 · 숫자 11, 고르면 gray-900).
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({super.key, required this.label, required this.count, required this.selected, required this.onTap});
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        selected: selected,
-        child: AnimatedContainer(
-          duration: _tap,
-          height: 36,
-          decoration: BoxDecoration(
-            color: selected ? Ds.gray900 : Ds.surface,
-            borderRadius: BorderRadius.circular(Radii.pill),
-            border: Border.all(color: selected ? const Color(0x00E5E8EB) : Ds.borderChip),
-            boxShadow: selected ? Ds.shadowSm : const [],
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: onTap,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: selected ? 15 : 14),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(label,
-                      style: TextStyle(
-                        fontSize: T.label,
-                        height: 1.5,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected ? Colors.white : Ds.gray700,
-                      )),
-                  const SizedBox(width: 6),
-                  Text('$count',
-                      style: TextStyle(
-                        fontSize: T.micro,
-                        height: 1.5,
-                        fontFeatures: tabular,
-                        color: selected ? Colors.white.withValues(alpha: 0.8) : Ds.gray500,
-                      )),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
 /// 칩 줄 끝의 [전체] (tune): 기록 종류 · 기간 시트.
-class _TuneButton extends StatelessWidget {
-  const _TuneButton({super.key, required this.label, required this.active, required this.onTap});
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        label: '기록 거르기 $label',
-        excludeSemantics: true,
-        child: Material(
-          color: Ds.surface,
-          shape: StadiumBorder(side: BorderSide(color: active ? Ds.gray300 : Ds.borderChip)),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.tune_rounded, size: 15, color: active ? Ds.violet500 : Ds.gray500),
-                const SizedBox(width: 4),
-                Text(label,
-                    style: TextStyle(
-                      fontSize: T.caption,
-                      height: 1.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? Ds.gray900 : Ds.gray700,
-                    )),
-              ]),
-            ),
-          ),
-        ),
-      );
-}
-
 /// NewRecordBanner: 내가 아직 확인 안 한 기록 수 + [모두 확인]. 점은 세 번 깜빡이고 멈춘다.
 class NewRecordBanner extends StatefulWidget {
   const NewRecordBanner({super.key, required this.count, required this.onConfirmAll});

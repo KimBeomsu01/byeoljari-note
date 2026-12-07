@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'baseline.dart';
-import 'dev_seed.dart' as dev;
 import 'judgment.dart';
 import 'models.dart';
 import 'seed.dart' as seed;
@@ -128,6 +127,8 @@ class InMemoryRepository extends ChangeNotifier {
   final List<Approval> _approvals = [];
   final List<HandoverSign> _signs = [];
   final List<ResidentPhoto> _photos = [];
+  final List<RosterLog> _logs = [];
+  MedGuide? _medGuide;
 
   /// 읽은 시각: '<직원>|<대상>' → 시각. 대상: 'call:<호출>' · 'doc:<의사>'(간호사 채팅방) · 'res:<별님>'(의사 채팅방).
   final Map<String, DateTime> _reads = {};
@@ -144,7 +145,7 @@ class InMemoryRepository extends ChangeNotifier {
   void _clearAll() {
     for (final l in <List>[
       _staff, _classes, _residents, _guidelines, _measurements, _cases, _events, _entries, _notices, _replies,
-      _receipts, _calendar, _calls, _messages, _prescriptions, _approvals, _signs, _photos,
+      _receipts, _calendar, _calls, _messages, _prescriptions, _approvals, _signs, _photos, _logs,
     ]) {
       l.clear();
     }
@@ -155,18 +156,15 @@ class InMemoryRepository extends ChangeNotifier {
     _users.clear();
     _previousHomeroom.clear();
     _noticesSeenAt.clear();
+    _medGuide = null;
+    _baselineCache.clear();
     _seq = 0;
   }
 
   void _seedFresh(DateTime at) {
     _clearAll();
-    if (dataset == Dataset.dev) {
-      _staff.addAll(dev.exampleStaff);
-      _classes.addAll(dev.exampleClasses);
-      _residents.addAll(dev.exampleResidents);
-      _users.addAll(dev.exampleUsers);
-      return;
-    }
+    // 운영(개발) DB는 빈 상태에서 시작한다. 반 · 별님 · 선생님은 관리자 페이지와 가입으로 채운다.
+    if (dataset == Dataset.dev) return;
     _seedDemo(at);
   }
 
@@ -249,6 +247,8 @@ class InMemoryRepository extends ChangeNotifier {
         'approvals': [for (final a in _approvals) a.toJson()],
         'signs': [for (final s in _signs) s.toJson()],
         'photos': [for (final p in _photos) p.toJson()],
+        'logs': [for (final l in _logs) l.toJson()],
+        'medGuide': _medGuide?.toJson(),
         'reads': {for (final e in _reads.entries) e.key: e.value.toIso8601String()},
       };
 
@@ -263,9 +263,12 @@ class InMemoryRepository extends ChangeNotifier {
       final roster = (j['roster'] as Map).cast<String, Object?>();
       _clearAll();
       dataset = Dataset.values.byName(j['dataset'] as String? ?? 'demo');
-      _staff.addAll([for (final x in list(roster, 'staff')) Staff.fromJson(x)]);
-      _classes.addAll([for (final x in list(roster, 'classes')) Class.fromJson(x)]);
-      _residents.addAll([for (final x in list(roster, 'residents')) Resident.fromJson(x)]);
+      // 예전 개발 DB의 "예시" 명단은 버린다 (앱에는 실제로 등록한 것만 보인다).
+      bool real(Map<String, Object?> x) => x['example'] != true;
+      _staff.addAll([for (final x in list(roster, 'staff')) if (real(x)) Staff.fromJson(x)]);
+      _classes.addAll([for (final x in list(roster, 'classes')) if (real(x)) Class.fromJson(x)]);
+      _residents.addAll([for (final x in list(roster, 'residents')) if (real(x)) Resident.fromJson(x)]);
+      _users.removeWhere((_, v) => v.startsWith('ex_'));
       _placement.addAll(((roster['placement'] as Map?) ?? const {}).cast<String, String>());
       _permissions.addAll({
         for (final e in ((roster['permissions'] as Map?) ?? const {}).entries)
@@ -295,6 +298,8 @@ class InMemoryRepository extends ChangeNotifier {
       _approvals.addAll([for (final x in list(j, 'approvals')) Approval.fromJson(x)]);
       _signs.addAll([for (final x in list(j, 'signs')) HandoverSign.fromJson(x)]);
       _photos.addAll([for (final x in list(j, 'photos')) ResidentPhoto.fromJson(x)]);
+      _logs.addAll([for (final x in list(j, 'logs')) RosterLog.fromJson(x)]);
+      if (j['medGuide'] case final Map<String, Object?> g) _medGuide = MedGuide.fromJson(g);
       _reads.addAll({
         for (final e in ((j['reads'] as Map?) ?? const {}).entries) e.key as String: DateTime.parse(e.value as String)
       });
@@ -306,18 +311,15 @@ class InMemoryRepository extends ChangeNotifier {
     }
   }
 
-  // ── 명단. 개발 DB의 예시 명단은 실제 명단이 하나라도 생기면 숨긴다.
-  List<T> _visible<T>(List<T> all, bool Function(T) isExample) {
-    final real = all.where((x) => !isExample(x)).toList();
-    return real.isNotEmpty ? real : all.where(isExample).toList();
-  }
+  // ── 명단. 아카이브(퇴소)한 별님은 앱 · 반 목록에서 빠진다.
+  List<Class> get classes => _classes.where((c) => !c.example).toList()..sort((a, b) => a.order.compareTo(b.order));
+  List<Resident> get residents => _residents.where((r) => !r.example && !r.archived).toList();
+  List<Resident> get archivedResidents =>
+      _residents.where((r) => r.archived).toList()..sort((a, b) => b.archivedAt!.compareTo(a.archivedAt!));
+  List<Staff> get allStaff => [for (final s in _staff.where((s) => !s.example)) _named(s)];
 
-  List<Class> get classes => _visible(_classes, (c) => c.example)..sort((a, b) => a.order.compareTo(b.order));
-  List<Resident> get residents => _visible(_residents, (r) => r.example);
-  List<Staff> get allStaff => [for (final s in _visible(_staff, (s) => s.example)) _named(s)];
-
-  /// 실제 명단 없이 예시 명단만 보이는 중인가.
-  bool get rosterIsExample => _residents.every((r) => r.example);
+  /// 예시 명단은 더 이상 없다 (예전 화면 코드 호환용).
+  bool get rosterIsExample => false;
 
   List<Resident> residentsOf(String classId) =>
       residents.where((r) => r.classId == classId).toList()..sort((a, b) => a.order.compareTo(b.order));
@@ -327,6 +329,15 @@ class InMemoryRepository extends ChangeNotifier {
       _staff.firstWhere((s) => s.id == id, orElse: () => Staff(id: id, name: id == 'system' ? '자동' : '알 수 없음', role: Role.care)));
 
   // ── 계정 설정 (서버가 계정마다 알려 줌, 저장하지 않음)
+  /// 회원 계정(운영 DB)으로 로그인했는가. 그러면 "사용자 바꾸기" · "자료 처음 상태로"가 없고, 나는 로그인한 사람이다.
+  bool memberMode = false;
+
+  /// 로그인한 회원 id (회원 계정일 때 화면의 "나").
+  String? memberId;
+
+  /// 관리자 페이지 권한이 있는 회원인가.
+  bool memberAdmin = false;
+
   /// "자료 처음 상태로"(개발 DB는 "비우기")를 막은 계정인가. 사용해 보기 계정에서 켠다.
   bool resetLocked = false;
 
@@ -344,7 +355,7 @@ class InMemoryRepository extends ChangeNotifier {
   }
 
   /// 화면별 기본 사용자: mobile · pc · doctor.
-  String defaultUser(String screen) => _users[screen] ?? (allStaff.isEmpty ? 'system' : allStaff.first.id);
+  String defaultUser(String screen) => memberId ?? _users[screen] ?? (allStaff.isEmpty ? 'system' : allStaff.first.id);
 
   /// 반 담임 이력 (이전 담임이 있으면 2024.03~2026.03, 지금 담임은 2026.03부터).
   List<ClassHomeroomHistory> homeroomHistoryOf(String classId) {
@@ -362,8 +373,27 @@ class InMemoryRepository extends ChangeNotifier {
       if (c.homeroomId == staffId) return c.id;
     }
     final p = _placement[staffId];
-    return p != null && classes.any((c) => c.id == p) ? p : null;
+    if (p != null && classes.any((c) => c.id == p)) return p;
+    return classesOf(staffId).firstOrNull;
   }
+
+  /// 이 반 담당 선생님: 담임 + 담당 선생님(여러 명) + 배치.
+  Set<String> teachersOf(String classId) {
+    final c = _classes.where((x) => x.id == classId).firstOrNull;
+    if (c == null) return {};
+    return {
+      if (c.homeroomId.isNotEmpty) c.homeroomId,
+      ...c.teacherIds,
+      for (final e in _placement.entries)
+        if (e.value == classId) e.key,
+    };
+  }
+
+  /// 이 선생님이 담당하는 반 (담임 · 담당 · 배치).
+  Set<String> classesOf(String staffId) => {
+        for (final c in classes)
+          if (teachersOf(c.id).contains(staffId)) c.id,
+      };
 
   /// 체온을 잴 수 있는 반. 간호·사무·원장·의사·야간 당직은 전체, 생활관 선생님은 권한 반 (없으면 담당 반, 그것도 없으면 전체).
   Set<String> measurableClasses(String staffId) {
@@ -373,11 +403,7 @@ class InMemoryRepository extends ChangeNotifier {
     if ((_shiftTemplate['night'] ?? const []).contains(staffId)) return all;
     final p = _permissions[staffId];
     if (p != null) return p.where(all.contains).toSet();
-    final mine = {
-      for (final c in classes)
-        if (c.homeroomId == staffId) c.id,
-      if (_placement[staffId] case final placed? when all.contains(placed)) placed,
-    };
+    final mine = classesOf(staffId);
     return mine.isNotEmpty ? mine : all;
   }
 
@@ -390,23 +416,95 @@ class InMemoryRepository extends ChangeNotifier {
     return cls == null || mine.contains(cls);
   }
 
-  /// 명단 추가 (PC "전체 거주인 명부"). 실제 반·별님이 생기면 예시 명단은 숨겨진다.
-  Class addClass({required String name, required String sex, String? room, String? homeroomId}) {
+  // ── 관리자 기록 (별님 · 반 · 선생님 변경). 지우지 않는다.
+  List<RosterLog> get logs => _logs.toList()..sort((a, b) => b.at.compareTo(a.at));
+  List<RosterLog> logsOf(String residentId) => logs.where((l) => l.residentId == residentId).toList();
+
+  /// 글자로 찾기: 내용 · 별님 이름 · 반 이름 · 한 사람 이름.
+  List<RosterLog> searchLogs(String query) {
+    final q = query.trim();
+    if (q.isEmpty) return logs;
+    return logs.where((l) {
+      final r = l.residentId == null ? null : _residents.where((x) => x.id == l.residentId).firstOrNull;
+      final c = l.classId == null ? null : _classes.where((x) => x.id == l.classId).firstOrNull;
+      return [l.text, r?.name ?? '', c?.name ?? '', staff(l.by).name].any((s) => s.contains(q));
+    }).toList();
+  }
+
+  void _log(String by, String text, {String? residentId, String? classId}) =>
+      _logs.add(RosterLog(id: _id('log'), at: now(), by: by, text: text, residentId: residentId, classId: classId));
+
+  /// 관리 기록에 한 줄 남기기 (관리자 페이지 권한 변경 등 서버에서 바뀐 일).
+  void logNote(String by, String text) {
+    _log(by, text);
+    notifyListeners();
+  }
+
+  static String ymd(DateTime d) => '${d.year}.${d.month.toString().padLeft(2, '0')}.${d.day.toString().padLeft(2, '0')}';
+
+  // ── 반
+  Class addClass({required String name, String sex = '', String? room, String? homeroomId, List<String> teacherIds = const [], String by = 'system'}) {
     final c = Class(
       id: _id('class'),
       name: name,
       color: [0xFFA89AC2, 0xFF7FA8C4, 0xFFB59A7A, 0xFF87A98E, 0xFFD39B94, 0xFF7D9BB0][_classes.length % 6],
-      homeroomId: homeroomId ?? defaultUser('mobile'),
+      homeroomId: homeroomId ?? '',
       order: _classes.where((c) => !c.example).length,
       sex: sex,
       room: room,
+      teacherIds: teacherIds,
     );
     _classes.add(c);
+    _log(by, '별님반 "${c.name}"을 만들었어요', classId: c.id);
     notifyListeners();
     return c;
   }
 
-  Resident addResident({required String classId, required String name, String? sex, int? age, bool commutes = false}) {
+  void renameClass(String classId, String name, {required String by}) {
+    final i = _classes.indexWhere((c) => c.id == classId);
+    final old = _classes[i].name;
+    if (old == name) return;
+    _classes[i] = _classes[i].copyWith(name: name);
+    _log(by, '별님반 이름을 "$old"에서 "$name"(으)로 바꿨어요', classId: classId);
+    notifyListeners();
+  }
+
+  /// 반 담당 선생님 정하기 (여러 명). 담임 표시는 첫 번째 선생님.
+  void setClassTeachers(String classId, List<String> staffIds, {required String by}) {
+    final i = _classes.indexWhere((c) => c.id == classId);
+    final before = teachersOf(classId);
+    _classes[i] = _classes[i].copyWith(teacherIds: staffIds, homeroomId: staffIds.firstOrNull ?? '');
+    _placement.removeWhere((_, v) => v == classId);
+    final names = staffIds.map((s) => staff(s).name).join(', ');
+    if (before.length != staffIds.length || !before.containsAll(staffIds)) {
+      _log(by, '"${_classes[i].name}" 담당 선생님: ${names.isEmpty ? '없음' : names}', classId: classId);
+    }
+    notifyListeners();
+  }
+
+  /// 선생님 한 명의 담당 반을 바꾼다 (가입 승인 · 관리자 페이지).
+  void setStaffClasses(String staffId, Set<String> classIds, {required String by}) {
+    for (final c in classes) {
+      final has = teachersOf(c.id).contains(staffId);
+      final want = classIds.contains(c.id);
+      if (has == want) continue;
+      final ids = [for (final t in teachersOf(c.id)) if (t != staffId) t, if (want) staffId];
+      setClassTeachers(c.id, ids, by: by);
+    }
+  }
+
+  // ── 별님
+  Resident addResident({
+    required String classId,
+    required String name,
+    String? sex,
+    int? age,
+    bool commutes = false,
+    DateTime? birthDate,
+    DateTime? admittedAt,
+    List<String> managerIds = const [],
+    String by = 'system',
+  }) {
     final r = Resident(
       id: _id('res'),
       classId: classId,
@@ -415,11 +513,181 @@ class InMemoryRepository extends ChangeNotifier {
       sex: sex,
       age: age,
       commutesToSchool: commutes,
+      birthDate: birthDate,
+      admittedAt: admittedAt,
+      managerIds: managerIds,
     );
     _residents.add(r);
+    final cls = _classes.where((c) => c.id == classId).firstOrNull?.name ?? '';
+    _log(by, '$name 별님을 $cls에 추가했어요${admittedAt == null ? '' : ' (입소 ${ymd(admittedAt)})'}', residentId: r.id, classId: classId);
     notifyListeners();
     return r;
   }
+
+  /// 별님 정보 고치기. 바뀐 것만 기록에 남긴다.
+  void updateResident(
+    String id, {
+    required String by,
+    String? name,
+    String? classId,
+    String? sex,
+    DateTime? birthDate,
+    DateTime? admittedAt,
+    List<String>? managerIds,
+  }) {
+    final i = _residents.indexWhere((r) => r.id == id);
+    final r = _residents[i];
+    final changes = <String>[
+      if (name != null && name != r.name) '이름 ${r.name} → $name',
+      if (classId != null && classId != r.classId) '반 ${classOf(r.classId).name} → ${classOf(classId).name}',
+      if (sex != null && sex != r.sex) '성별 ${r.sex ?? '-'} → $sex',
+      if (birthDate != null && birthDate != r.birthDate) '생년월일 ${ymd(birthDate)}',
+      if (admittedAt != null && admittedAt != r.admittedAt) '입소일 ${ymd(admittedAt)}',
+      if (managerIds != null && (managerIds.length != r.managerIds.length || !managerIds.every(r.managerIds.contains)))
+        '담당 선생님 ${managerIds.isEmpty ? '없음' : managerIds.map((s) => staff(s).name).join(', ')}',
+    ];
+    if (changes.isEmpty) return;
+    _residents[i] = r.copyWith(
+      name: name,
+      classId: classId,
+      sex: sex,
+      birthDate: birthDate,
+      admittedAt: admittedAt,
+      managerIds: managerIds,
+      order: classId != null && classId != r.classId ? _residents.where((x) => x.classId == classId).length : null,
+    );
+    _log(by, '${name ?? r.name} 별님 정보를 바꿨어요: ${changes.join(' · ')}', residentId: id, classId: classId ?? r.classId);
+    notifyListeners();
+  }
+
+  /// 아카이브로 보내기 (퇴소). 기록은 모두 남고, 앱 · 반 목록에서만 빠진다.
+  void archiveResident(String id, {required String by}) {
+    final i = _residents.indexWhere((r) => r.id == id);
+    final r = _residents[i];
+    if (r.archived) return;
+    _residents[i] = r.copyWith(archivedAt: now());
+    _log(by, '${r.name} 별님이 퇴소했어요 (${classOf(r.classId).name} · 아카이브로 보냄)', residentId: id, classId: r.classId);
+    notifyListeners();
+  }
+
+  /// 아카이브에서 되돌리기 (다시 입소). 원래 반이 없어졌으면 [classId]로.
+  void restoreResident(String id, {required String by, String? classId}) {
+    final i = _residents.indexWhere((r) => r.id == id);
+    final r = _residents[i];
+    if (!r.archived) return;
+    final target = classId ?? (classes.any((c) => c.id == r.classId) ? r.classId : classes.firstOrNull?.id ?? r.classId);
+    _residents[i] = r.copyWith(clearArchived: true, classId: target, admittedAt: now());
+    _log(by, '${r.name} 별님이 다시 입소했어요 (${classOf(target).name} · 아카이브에서 되돌림)', residentId: id, classId: target);
+    notifyListeners();
+  }
+
+  // ── 선생님 (회원 계정)
+  /// 로그인한 회원이 명단에 없으면 넣는다 (가입 승인 뒤 처음 로그인). 이름이 바뀌었으면 맞춘다.
+  void ensureMember(String id, String name, {Role role = Role.care}) {
+    final i = _staff.indexWhere((s) => s.id == id);
+    if (i < 0) {
+      _staff.add(Staff(id: id, name: name, role: role, title: role == Role.office ? '관리자' : null));
+      notifyListeners();
+    } else if (_staff[i].name != name) {
+      final s = _staff[i];
+      _staff[i] = Staff(id: s.id, name: name, role: s.role, title: s.title, team: s.team);
+      notifyListeners();
+    }
+  }
+
+  /// 직종 바꾸기 (생활 선생님 · 간호 선생님 등).
+  void setStaffRole(String id, Role role, {required String by}) {
+    final i = _staff.indexWhere((s) => s.id == id);
+    if (i < 0 || _staff[i].role == role) return;
+    final s = _staff[i];
+    _staff[i] = Staff(id: s.id, name: s.name, role: role, title: role == Role.office ? '관리자' : null, team: s.team);
+    _log(by, '${s.name} 선생님 직종: ${roleLabel(role)}');
+    notifyListeners();
+  }
+
+  static String roleLabel(Role r) => switch (r) {
+        Role.care => '생활 선생님',
+        Role.nurse => '간호 선생님',
+        Role.office => '관리자',
+        Role.director => '원장',
+        Role.admin => '사무',
+        Role.doctor => '의료진',
+      };
+
+  /// 가입 승인 기록 (승인 처리는 서버, 명단 · 반은 여기).
+  void approveMember(String id, String name, Set<String> classIds, {required String by, Role role = Role.care}) {
+    ensureMember(id, name, role: role);
+    _log(by, '$name 선생님($id) 가입을 승인했어요');
+    setStaffClasses(id, classIds, by: by);
+    notifyListeners();
+  }
+
+  // ── 복약 가이드 (간호 선생님만 고친다)
+  MedGuide? get medGuide => _medGuide;
+  /// 고칠 수 있는 사람: 간호 선생님 · 관리자 (관리자 페이지 권한이 있는 회원 포함).
+  bool canEditMedGuide(String staffId) {
+    final role = _staff.where((s) => s.id == staffId).firstOrNull?.role;
+    return role == Role.nurse || role == Role.office || (memberAdmin && staffId == memberId);
+  }
+
+  List<MedGuideBlock> get medGuideBlocks => _medGuide?.blocks ?? const [];
+
+  /// 블록 전체를 저장한다 (추가 · 고치기 · 지우기 · 순서 바꾸기).
+  void saveMedGuideBlocks(List<MedGuideBlock> blocks, {required String by}) {
+    if (!canEditMedGuide(by)) throw StateError('간호 선생님이나 관리자만 복약 가이드를 고칠 수 있어요');
+    _medGuide = MedGuide(blocks: List.unmodifiable(blocks), updatedBy: by, updatedAt: now());
+    notifyListeners();
+  }
+
+  /// 새 블록 id.
+  String newBlockId() => _id('blk');
+
+  /// 글 하나로 저장 (간단히 쓸 때 · 테스트).
+  void saveMedGuide(String body, {required String by}) =>
+      saveMedGuideBlocks([MedGuideBlock(id: newBlockId(), type: MedBlockType.text, text: body)], by: by);
+
+  // ── "확인해 주세요" 글: 같은 반 담당 선생님(쓴 사람 빼고)이 확인한다.
+  Set<String> confirmTargets(Entry e) {
+    final cls = e.classId ?? (e.residentId == null ? null : _residents.where((r) => r.id == e.residentId).firstOrNull?.classId);
+    if (cls == null) return {};
+    return teachersOf(cls)..remove(e.authorId);
+  }
+
+  bool isConfirmed(String entryId, String staffId) =>
+      _receipts.any((r) => r.entryId == entryId && r.staffId == staffId && r.source == 'confirm');
+
+  /// 확인한 사람 수 / 확인할 사람 수.
+  (int, int) confirmCount(Entry e) {
+    final targets = confirmTargets(e);
+    return (targets.where((t) => isConfirmed(e.id, t)).length, targets.length);
+  }
+
+  /// 내가 아직 확인 안 한 "확인해 주세요" 글 (최신 먼저). 알림 숫자가 된다.
+  List<Entry> pendingConfirmsFor(String staffId) => [
+        for (final e in entries)
+          if (e.needsConfirm && confirmTargets(e).contains(staffId) && !isConfirmed(e.id, staffId)) e
+      ];
+
+  void confirm(String entryId, String staffId) {
+    if (isConfirmed(entryId, staffId)) return;
+    final at = now();
+    _receipts.add(ReadReceipt(entryId: entryId, staffId: staffId, readAt: at, source: 'confirm'));
+    _markRead(entryId, staffId, at, 'feed');
+    notifyListeners();
+  }
+
+  /// 이상 체온(긴급 · 이상 대응) [확인했어요]를 눌러야 할 사람: 그 반 담당 선생님 (처음 잰 사람 빼고).
+  Set<String> ackTargets(Case c) {
+    final first = _measurements.where((m) => m.id == c.firstMeasurementId).firstOrNull;
+    return teachersOf(c.classId)..remove(first?.recordedBy);
+  }
+
+  /// 내가 아직 [확인했어요]를 안 누른 열린 이상 건.
+  List<Case> pendingAcksFor(String staffId) =>
+      [for (final c in openCases) if (ackTargets(c).contains(staffId) && !isAcknowledged(c.id, staffId)) c];
+
+  /// 알림 종 숫자: 내가 [확인했어요]를 눌러야 하는 "확인해 주세요" 글. 1개면 1, 5개면 5.
+  int badgeCount(String staffId) => pendingConfirmsFor(staffId).length;
 
   Staff addStaff({required String name, required Role role, String? title}) {
     final s = Staff(id: _id('staff'), name: name, role: role, title: title);
@@ -489,8 +757,34 @@ class InMemoryRepository extends ChangeNotifier {
 
   Measurement measurement(String id) => _measurements.firstWhere((m) => m.id == id);
 
-  BaselineResult baselineOf(String residentId, DateTime at) =>
-      computeBaseline(resident: resident(residentId), history: _measurements, now: at);
+  /// 그 측정을 재기 직전의 기준선 (그 측정 자신은 빼고).
+  BaselineResult baselineBefore(Measurement m) => baselineOf(m.residentId, m.measuredAt.subtract(const Duration(seconds: 1)));
+
+  /// 그 측정이 평소보다 몇 도 (×10).
+  int diffOf(Measurement m) => m.value - baselineBefore(m).value;
+
+  /// 그 측정이 평소 95% 범위 밖인가 (1 높음 · -1 낮음 · 0).
+  int sideOf(Measurement m) => baselineBefore(m).sideOf(m.value);
+
+  /// 기저치. 화면마다 여러 번 부르므로 결과를 기억해 둔다 (측정이 바뀌면 새로 계산).
+  BaselineResult baselineOf(String residentId, DateTime at) {
+    final sig = Object.hash(_measurements.length, _measurements.where((m) => m.isVoided).length, _calls.length, _calls.where((c) => c.status == CallStatus.canceled).length);
+    if (sig != _baselineSig) {
+      _baselineCache.clear();
+      _baselineSig = sig;
+    }
+    final key = '$residentId|${at.millisecondsSinceEpoch ~/ 1000}';
+    if (_baselineCache.length > 2000) _baselineCache.clear();
+    return _baselineCache[key] ??= computeBaseline(
+      resident: resident(residentId),
+      history: _measurements,
+      now: at,
+      callTimes: [for (final c in _calls) if (c.residentId == residentId && c.status != CallStatus.canceled) c.createdAt],
+    );
+  }
+
+  final Map<String, BaselineResult> _baselineCache = {};
+  int? _baselineSig;
 
   // ── 별님 하루 일정 · 측정 시점 상태
   List<ScheduleItem> scheduleOf(String residentId, DateTime date) {
@@ -583,14 +877,36 @@ class InMemoryRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── 인수인계 기록
-  List<Entry> get entries => List.unmodifiable(_entries.reversed);
+  // ── 인수인계 기록 (지운 글은 숨긴다. 저장소에는 남아 있다)
+  Iterable<Entry> get _liveEntries => _entries.where((e) => !e.isDeleted);
+  /// 최신 먼저 (재측정으로 덮어쓴 글은 새 시각 기준). 같은 시각이면 나중에 쓴 글이 먼저.
+  /// 화면마다 여러 번 부르므로 정렬 결과를 기억한다. 글이 바뀌면(추가 · 수정 · 삭제 = 다른 객체) 다시 정렬.
+  List<Entry> get entries {
+    final sig = Object.hashAll(_entries.map(identityHashCode));
+    if (sig == _entriesSig && _entriesSorted != null) return _entriesSorted!;
+    _entriesSig = sig;
+    return _entriesSorted = _sortEntries();
+  }
+
+  int? _entriesSig;
+  List<Entry>? _entriesSorted;
+
+  List<Entry> _sortEntries() {
+    final list = _liveEntries.toList().reversed.toList();
+    final pos = {for (var i = 0; i < list.length; i++) list[i].id: i};
+    list.sort((a, b) {
+      final t = b.createdAt.compareTo(a.createdAt);
+      return t != 0 ? t : pos[a.id]!.compareTo(pos[b.id]!);
+    });
+    return List.unmodifiable(list);
+  }
   Entry entry(String id) => _entries.firstWhere((e) => e.id == id);
+  Entry? entryOrNull(String id) => _entries.where((e) => e.id == id).firstOrNull;
 
   /// 별님 기록 = 그 별님 기록 + 소속 반 공지. 최신순.
   List<Entry> archiveEntriesOf(String residentId) {
     final r = resident(residentId);
-    return _entries
+    return _liveEntries
         .where((e) =>
             (e.scope == EntryScope.resident && e.residentId == residentId) ||
             (e.scope == EntryScope.classScope && e.classId == r.classId))
@@ -598,9 +914,33 @@ class InMemoryRepository extends ChangeNotifier {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
-  List<Entry> openTempTasksOf(String residentId) => _entries
+  List<Entry> openTempTasksOf(String residentId) => _liveEntries
       .where((e) => e.residentId == residentId && e.task != null && !e.task!.done && e.task!.kind == TaskKind.temp)
       .toList();
+
+  /// 고치고 지울 수 있는가: 내가 쓴 글이고, 앱이 자동으로 만든 기록(체온 · 호출)이 아닐 때.
+  bool canEditEntry(Entry e, String staffId) => e.authorId == staffId && e.isPost && !e.isDeleted;
+
+  /// 글 고치기. 이전 내용은 수정 이력(revisions)에 남는다.
+  void editEntry(String entryId, {required String body, String? title, required String by, required DateTime at}) {
+    final e = entry(entryId);
+    if (e.body == body && (title == null || e.title == title)) return;
+    _replaceEntry(e.copyWith(
+      body: body,
+      title: title,
+      updatedAt: at,
+      revisions: [...e.revisions, EntryRevision(body: e.body ?? '', editedBy: by, editedAt: at)],
+    ));
+    notifyListeners();
+  }
+
+  /// 글 지우기. 기록은 지우지 않고 숨김 표시만 한다.
+  void deleteEntry(String entryId, {required String by, required DateTime at}) {
+    final e = entry(entryId);
+    if (e.isDeleted) return;
+    _replaceEntry(e.copyWith(deletedAt: at, deletedBy: by));
+    notifyListeners();
+  }
 
   Entry addEntry(Entry e) {
     final withId = e.id.isEmpty
@@ -619,22 +959,13 @@ class InMemoryRepository extends ChangeNotifier {
                 ? null
                 : Task(id: _id('t'), label: e.task!.label, kind: e.task!.kind, dueAt: e.task!.dueAt, duePreset: e.task!.duePreset),
             pinned: e.pinned,
+            needsConfirm: e.needsConfirm,
           )
         : e;
     _entries.add(withId);
     _receipts.add(ReadReceipt(entryId: withId.id, staffId: withId.authorId, readAt: withId.createdAt, source: 'feed'));
     notifyListeners();
     return withId;
-  }
-
-  void editEntryBody(String entryId, String body, String by, DateTime at) {
-    final e = entry(entryId);
-    _replaceEntry(e.copyWith(
-      body: body,
-      updatedAt: at,
-      revisions: [...e.revisions, EntryRevision(body: e.body ?? '', editedBy: by, editedAt: at)],
-    ));
-    notifyListeners();
   }
 
   void completeTask(String entryId, String by, DateTime at) {
@@ -662,6 +993,14 @@ class InMemoryRepository extends ChangeNotifier {
     return r;
   }
 
+  /// 본 사람 수 (눈 모양 옆 숫자): 그 반 담당 선생님 중 이 글을 본 사람. 한 사람은 몇 번 봐도 1, 최대는 담당 선생님 수.
+  int viewCount(Entry e) {
+    final cls = e.classId ?? (e.residentId == null ? null : _residents.where((r) => r.id == e.residentId).firstOrNull?.classId);
+    if (cls == null) return 0;
+    final seen = {for (final r in readersOf(e.id)) r.staffId, e.authorId};
+    return teachersOf(cls).where(seen.contains).length;
+  }
+
   List<ReadReceipt> readersOf(String entryId) {
     final seen = <String>{};
     return [
@@ -687,11 +1026,14 @@ class InMemoryRepository extends ChangeNotifier {
   List<String> likesOf(String entryId) =>
       {for (final r in _receipts) if (r.entryId == entryId && r.source == 'like') r.staffId}.toList();
 
-  /// 좋아요 누르기. 기록은 지우지 않으므로 한 번 누르면 그대로 남는다.
-  void like(String entryId, String staffId, DateTime at) {
-    if (likesOf(entryId).contains(staffId)) return;
-    _receipts.add(ReadReceipt(entryId: entryId, staffId: staffId, readAt: at, source: 'like'));
-    _markRead(entryId, staffId, at, 'feed');
+  /// 좋아요 누르기 · 다시 누르면 취소. 좋아요는 반응이라 기록과 달리 취소하면 없어진다.
+  void toggleLike(String entryId, String staffId, DateTime at) {
+    if (likesOf(entryId).contains(staffId)) {
+      _receipts.removeWhere((r) => r.entryId == entryId && r.staffId == staffId && r.source == 'like');
+    } else {
+      _receipts.add(ReadReceipt(entryId: entryId, staffId: staffId, readAt: at, source: 'like'));
+      _markRead(entryId, staffId, at, 'feed');
+    }
     notifyListeners();
   }
 
@@ -702,6 +1044,7 @@ class InMemoryRepository extends ChangeNotifier {
     required String by,
     required DateTime at,
     String? correctsId,
+    String? replaceEntryId,
   }) {
     if (!isValidTemp(value)) {
       throw ArgumentError('체온은 34.0~42.0℃ 사이여야 해요');
@@ -730,7 +1073,7 @@ class InMemoryRepository extends ChangeNotifier {
     var created = false;
     var escalated = false;
     Task? task;
-    MedicalCall? call;
+    const MedicalCall? call = null; // 자동 호출 없음
     final open = openCaseOf(residentId);
 
     if (open != null) {
@@ -775,19 +1118,6 @@ class InMemoryRepository extends ChangeNotifier {
       _cases.add(c);
       m = m.copyWith(caseId: c.id);
       _event(c.id, 'created', 'system', at, {'measurementId': m.id});
-      final e = Entry(
-        id: _id('e'),
-        scope: EntryScope.resident,
-        authorId: by,
-        kindLabel: '체온 기록',
-        createdAt: at,
-        classId: r.classId,
-        residentId: residentId,
-        measurementId: m.id,
-        caseId: c.id,
-      );
-      _entries.add(e);
-      _markRead(e.id, by, at, 'feed');
       _notify(
         c,
         c.isUrgent ? '새 긴급' : '새 이상 대응',
@@ -796,20 +1126,21 @@ class InMemoryRepository extends ChangeNotifier {
         important: c.isUrgent,
         addDirector: c.isUrgent,
       );
-      // 간호 선생님에게 의료 호출 (PC 의료 호출함)
-      call = _openCall(
-        residentId: residentId,
-        level: c.isUrgent ? CallLevel.urgent : CallLevel.observe,
-        by: by,
-        at: at,
-        summary: c.isUrgent ? '고열 감지 · 간호 선생님 확인 요청' : '체온 이상 · 관찰 요청',
-        caseId: c.id,
-        measurement: m,
-      );
+      // 간호 선생님 호출은 자동으로 보내지 않는다 (잘못 잰 값으로 호출이 가지 않게).
+      // 선생님이 [간호쌤 호출]을 누르고 확인해야 간다 (callNurse).
       caseItem = c;
       created = true;
-    } else if (j.stage == Stage.caution) {
-      task = Task(id: _id('t'), label: '재측정', kind: TaskKind.temp, dueAt: at.add(const Duration(minutes: 30)), auto: true);
+    }
+
+    // 게시글: 퀵으로 재면 체온 기록 글이 올라간다.
+    // 글의 [재측정하기]로 다시 잰 값이면 그 글을 새 값 · 새 시각으로 덮어쓴다 (측정 기록 자체는 모두 남는다).
+    final old = replaceEntryId == null
+        ? null
+        : _entries.where((e) => e.id == replaceEntryId && !e.isDeleted && e.residentId == residentId).firstOrNull;
+    if (old != null) {
+      _replaceEntry(old.copyWith(measurementId: m.id, caseId: m.caseId, createdAt: at, updatedAt: at));
+      _markRead(old.id, by, at, 'remeasure');
+    } else {
       final e = Entry(
         id: _id('e'),
         scope: EntryScope.resident,
@@ -819,7 +1150,7 @@ class InMemoryRepository extends ChangeNotifier {
         classId: r.classId,
         residentId: residentId,
         measurementId: m.id,
-        task: task,
+        caseId: m.caseId,
       );
       _entries.add(e);
       _markRead(e.id, by, at, 'feed');
@@ -961,7 +1292,12 @@ class InMemoryRepository extends ChangeNotifier {
 
   /// 오늘 끝낸 호출 수 (PC "금일 누적 현황").
   int doneCallsOn(DateTime day) => _calls
-      .where((c) => c.doneAt != null && c.doneAt!.year == day.year && c.doneAt!.month == day.month && c.doneAt!.day == day.day)
+      .where((c) =>
+          c.status == CallStatus.done &&
+          c.doneAt != null &&
+          c.doneAt!.year == day.year &&
+          c.doneAt!.month == day.month &&
+          c.doneAt!.day == day.day)
       .length;
 
   MedicalCall _openCall({
@@ -1083,6 +1419,38 @@ class InMemoryRepository extends ChangeNotifier {
       body: '간호 선생님을 호출했어요. $reason',
     ));
     return c;
+  }
+
+  /// 이 별님에게 지금 열려 있는 호출 (가장 최근). 앱 [간호쌤 호출] 버튼이 "호출 중"으로 빛난다.
+  MedicalCall? openCallOf(String residentId) =>
+      openCalls.where((c) => c.residentId == residentId).fold<MedicalCall?>(
+          null, (a, c) => a == null || c.createdAt.isAfter(a.createdAt) ? c : a);
+
+  /// 앱에서 호출 취소. 호출은 지우지 않고 "취소됨"으로 남기고, 별님카드에도 남는다.
+  void cancelCall(String callId, {required String by}) {
+    final at = now();
+    final c = callById(callId);
+    if (!c.isOpen) return;
+    _replaceCall(c.copyWith(status: CallStatus.canceled, doneAt: at));
+    _messages.add(CareMessage(
+      id: _id('msg'),
+      callId: callId,
+      authorId: 'system',
+      body: '${withSubject(staff(by).displayName)} 호출을 취소했어요',
+      at: at,
+      kind: 'system',
+    ));
+    final r = resident(c.residentId);
+    addEntry(Entry(
+      id: '',
+      scope: EntryScope.resident,
+      authorId: by,
+      kindLabel: '간호사 호출 취소',
+      createdAt: at,
+      classId: r.classId,
+      residentId: r.id,
+      body: '간호 선생님 호출을 취소했어요.',
+    ));
   }
 
   /// 의료진(의사 · 병원) 목록. 개발 DB의 예시 의사는 실제 의사가 생기면 숨긴다.
@@ -1289,11 +1657,14 @@ class InMemoryRepository extends ChangeNotifier {
   /// 프로필 사진은 그 별님 반의 담당 선생님(담임 또는 그 반에 배치된 선생님)만 올린다.
   bool canUploadPhoto(String staffId, String residentId) {
     final r = _residents.where((x) => x.id == residentId).firstOrNull;
-    return r != null && homeClassOf(staffId) == r.classId;
+    if (r == null) return false;
+    final role = _staff.where((s) => s.id == staffId).firstOrNull?.role;
+    return role == Role.office || classesOf(staffId).contains(r.classId);
   }
 
-  ResidentPhoto addPhoto(String residentId, String url, {required String by}) {
-    if (!canUploadPhoto(by, residentId)) throw StateError('담당 선생님만 프로필 사진을 올릴 수 있어요.');
+  /// [registering]: 별님을 새로 등록하면서 올리는 첫 사진 (등록한 사람이 올린다).
+  ResidentPhoto addPhoto(String residentId, String url, {required String by, bool registering = false}) {
+    if (!registering && !canUploadPhoto(by, residentId)) throw StateError('담당 선생님만 프로필 사진을 올릴 수 있어요.');
     final p = ResidentPhoto(id: _id('ph'), residentId: residentId, url: url, uploadedBy: by, uploadedAt: now());
     _photos.add(p);
     notifyListeners();
@@ -1438,11 +1809,19 @@ class InMemoryRepository extends ChangeNotifier {
     saveMeasurement(residentId: rid('임유나'), value: 364, by: 'park_jieun', at: t(9, 45));
     final seojun = saveMeasurement(residentId: rid('이서준'), value: 384, by: 'lee_sujin', at: t(10, 11));
 
-    // 의료 호출: 자동으로 생긴 호출 문구를 화면과 맞추고, 대화·처방 초안을 붙인다.
-    final seojunCall = seojun.call!;
-    _replaceCall(seojunCall.copyWith(level: CallLevel.urgent, summary: '촉탁의 비대면 협진 요청'));
-    final seungminCall = _calls.firstWhere((c) => c.residentId == rid('박승민'));
-    _replaceCall(seungminCall.copyWith(summary: '해열 조치 후 2차 재측정 관찰 중.'));
+    // 의료 호출: 선생님이 [간호쌤 호출]을 눌러 보낸 호출 (자동 호출은 없다). 대화·처방 초안을 붙인다.
+    MedicalCall teacherCall(String name, String by, DateTime at, CallLevel level, String summary) {
+      final id = rid(name);
+      final c = _openCall(
+          residentId: id, level: level, by: by, at: at, summary: summary, caseId: openCaseOf(id)?.id, measurement: latestOf(id));
+      _entries.add(Entry(
+          id: _id('e'), scope: EntryScope.resident, authorId: by, kindLabel: '간호사 호출', createdAt: at,
+          classId: resident(id).classId, residentId: id, body: '간호 선생님을 호출했어요. $summary'));
+      return c;
+    }
+
+    final seungminCall = teacherCall('박승민', 'kim_haneul', t(9, 21), CallLevel.observe, '해열 조치 후 2차 재측정 관찰 중.');
+    final seojunCall = teacherCall('이서준', 'lee_sujin', seojun.measurement.measuredAt, CallLevel.urgent, '촉탁의 비대면 협진 요청');
     _calls.add(MedicalCall(
       id: _id('call'), residentId: rid('최도윤'), level: CallLevel.general, status: CallStatus.open,
       createdAt: t(9, 30), createdBy: 'lee_sujin', summary: '식욕 부진 및 활력징후 모니터링 의뢰.'));

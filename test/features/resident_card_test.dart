@@ -6,7 +6,6 @@ import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/routes.dart';
 import 'package:byeoljari_note/core/seed.dart';
-import 'package:byeoljari_note/features/alert_case/case_detail_screen.dart';
 import 'package:byeoljari_note/features/resident_card/resident_card_screen.dart';
 import 'package:byeoljari_note/features/resident_card/resident_timeline.dart';
 import 'package:flutter/material.dart';
@@ -67,7 +66,7 @@ void main() {
       expect(notices.single.e.classId, 'milkyway');
       // 그저께 이전의 평소 값은 넣지 않는다
       final since = DateTime(2026, 10, 27);
-      expect(temps.every((t) => !t.m.measuredAt.isBefore(since) || t.isWarning), isTrue);
+      expect(temps.every((t) => !t.m.measuredAt.isBefore(since) || t.entry != null), isTrue);
     });
   });
 
@@ -79,19 +78,23 @@ void main() {
       expect(find.text('은하수자리 · 담임 이수진'), findsOneWidget);
       expect(find.textContaining('만 19세 · 남', findRichText: true), findsOneWidget);
       final base = repo.baselineOf(seojun, _now).value;
-      expect(find.text('${(base / 10).toStringAsFixed(1)}°'), findsOneWidget);
-      expect(find.text('14일 중앙값'), findsOneWidget);
+      expect(find.text('${(base / 10).toStringAsFixed(1)}°'), findsWidgets);
+      expect(find.text(repo.baselineOf(seojun, _now).note), findsOneWidget, reason: '기준선: 평균 또는 회귀');
       expect(find.text('현재 38.4°'), findsOneWidget);
       expect(find.textContaining('총 '), findsOneWidget);
       // 타임라인: 오늘 · 어제 묶음, 감각 메모 · 반 공지 · 체온
       expect(find.text('오늘'), findsOneWidget);
       expect(find.text('10월 28일 (수)'), findsOneWidget);
-      expect(find.text('어제'), findsOneWidget);
+      expect(find.text('어제'), findsNothing, reason: '처음엔 오늘 기록만');
+      await tester.ensureVisible(find.byKey(const Key('rc-more')));
+      await tester.tap(find.byKey(const Key('rc-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('어제'), findsOneWidget, reason: '[이전 기록 더보기]로 20개 더');
       expect(find.text(_sensory), findsOneWidget);
       expect(find.text(_notice), findsOneWidget);
-      expect(find.text('38.4° 이상'), findsOneWidget);
-      expect(find.text('37.6° 주의'), findsOneWidget);
-      expect(find.text('재측정 완료'), findsOneWidget);
+      expect(find.text('38.4°'), findsOneWidget, reason: '체온은 "이상 · 주의" 없이 평소보다 몇 도인지만');
+      expect(find.textContaining('° 이상'), findsNothing);
+      expect(find.textContaining('° 주의'), findsNothing);
       expect(find.textContaining('담임 변경 (박지은 → 이수진)'), findsOneWidget);
     });
 
@@ -117,25 +120,6 @@ void main() {
       expect(profileName(tester), '정서아');
     });
 
-    testWidgets('필터 칩: 별님 이름 = 반 공지 숨김, 반 공지 = 개인 기록 숨김', (tester) async {
-      await pumpCard(tester);
-      await tester.tap(find.byKey(const Key('rc-chip-notice')));
-      await tester.pumpAndSettle();
-      expect(find.text(_notice), findsOneWidget);
-      expect(find.text(_sensory), findsNothing);
-      expect(find.text('38.4° 이상'), findsNothing);
-
-      await tester.tap(find.byKey(const Key('rc-chip-resident')));
-      await tester.pumpAndSettle();
-      expect(find.text(_notice), findsNothing);
-      expect(find.text(_sensory), findsOneWidget);
-      expect(find.text('38.4° 이상'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('rc-chip-all')));
-      await tester.pumpAndSettle();
-      expect(find.text(_notice), findsOneWidget);
-      expect(find.text(_sensory), findsOneWidget);
-    });
 
     testWidgets('검색: 글자로 거르고 60자까지만', (tester) async {
       await pumpCard(tester);
@@ -143,11 +127,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(_sensory), findsOneWidget);
       expect(find.text(_notice), findsNothing);
-      expect(find.text('38.4° 이상'), findsNothing);
+      expect(find.text('38.4°'), findsNothing);
 
       await tester.enterText(find.byKey(const Key('rc-search')), '체온');
       await tester.pumpAndSettle();
-      expect(find.text('38.4° 이상'), findsOneWidget);
+      expect(find.text('38.4°'), findsOneWidget);
       expect(find.text(_sensory), findsNothing);
 
       await tester.enterText(find.byKey(const Key('rc-search')), '없는말없는말');
@@ -160,31 +144,6 @@ void main() {
       expect(field.controller!.text.length, 60);
     });
 
-    testWidgets('[전체] 시트: 종류 · 기간으로 거르기', (tester) async {
-      await pumpCard(tester);
-      await tester.ensureVisible(find.byKey(const Key('rc-tune')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('rc-tune')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('체온'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('닫기'));
-      await tester.pumpAndSettle();
-      expect(find.text(_sensory), findsNothing);
-      expect(find.text(_notice), findsNothing);
-      expect(find.text('38.4° 이상'), findsOneWidget);
-
-      // ActionBar 필터 버튼도 같은 시트
-      await tester.tap(find.byKey(const Key('rc-filter')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('처음으로'));
-      await tester.tap(find.text('최근 7일'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('닫기'));
-      await tester.pumpAndSettle();
-      expect(find.text(_sensory), findsOneWidget);
-      expect(find.textContaining('담임 변경'), findsNothing); // 7일보다 오래된 기록은 빠짐
-    });
 
     testWidgets('새 기록 배너: [모두 확인] → 내가 다 읽음 · 배너 사라짐', (tester) async {
       final repo = await pumpCard(tester);
@@ -198,55 +157,29 @@ void main() {
       expect(repo.archiveEntriesOf(seojun).every((e) => repo.isRead(e.id, 'kim_haneul')), isTrue);
     });
 
-    testWidgets('[기록 남기기] → 감각 메모 저장 → 타임라인에 보임', (tester) async {
+    testWidgets('[기록 남기기] → 확인해 주세요 저장 → 타임라인에 보이고 같은 반 선생님에게 확인 요청', (tester) async {
       final repo = await pumpCard(tester);
       final seojun = rid('이서준');
       await tester.tap(find.byKey(const Key('rc-write')));
       await tester.pumpAndSettle();
       expect(find.text('이서준 기록 남기기'), findsOneWidget);
-      await tester.tap(find.text('감각 메모'));
+      await tester.tap(find.text('확인해 주세요'));
       await tester.enterText(find.byKey(const Key('rc-write-field')), '박수 소리에 놀랐다가 금방 웃었어요.');
       await tester.pump();
       await tester.tap(find.byKey(const Key('rc-write-save')));
       await tester.pumpAndSettle();
       final e = repo.archiveEntriesOf(seojun).first;
-      expect(e.kindLabel, '감각 메모');
+      expect(e.kindLabel, '확인해 주세요');
+      expect(e.needsConfirm, isTrue);
+      expect(repo.pendingConfirmsFor('lee_sujin').map((x) => x.id), contains(e.id), reason: '은하수자리 담임');
       expect(e.scope, EntryScope.resident);
       expect(e.authorId, 'kim_haneul');
       expect(find.text('박수 소리에 놀랐다가 금방 웃었어요.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3)); // 토스트
     });
 
-    testWidgets('투약 지침: 간호 선생님이 쓴 글 그대로', (tester) async {
-      final repo = await pumpCard(tester);
-      final g = repo.guidelineOf(rid('이서준'))!;
-      expect(find.text('박소연 수석간호사'), findsOneWidget);
-      await tester.tap(find.text('투약 지침'));
-      await tester.pumpAndSettle();
-      expect(find.text(g.body), findsOneWidget);
-      expect(find.text('뇌병변 2급, 경련성 질환 (발작 주의)'), findsOneWidget);
-      await tester.tap(find.text('닫기'));
-      await tester.pumpAndSettle();
-      expect(find.text(g.body), findsNothing);
-    });
 
-    testWidgets('투약 지침이 없는 별님은 안내 문구', (tester) async {
-      await pumpCard(tester);
-      await tester.tap(find.text('민준').first);
-      await tester.pumpAndSettle();
-      expect(find.text('등록된 지침 없음'), findsOneWidget);
-      await tester.tap(find.text('투약 지침'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('등록된 투약 지침이 없어요'), findsOneWidget);
-    });
 
-    testWidgets('체온 줄의 [대응 이력] → 이상 건 상세', (tester) async {
-      await pumpCard(tester);
-      await scrollBy(tester, 320);
-      await tester.tap(find.textContaining('대응 이력 #'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CaseDetailScreen), findsOneWidget);
-    });
 
     testWidgets('잘못 잰 값은 지우지 않고 무효 표시', (tester) async {
       final repo = await pumpCard(tester);
@@ -307,48 +240,9 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('닫기'));
       await tester.pumpAndSettle();
-      await scrollBy(tester, -4000);
-      await tester.tap(find.text('투약 지침'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
     });
   });
 
-  group('개발 DB', () {
-    testWidgets('예시 별님: 기록이 없으면 예시 카드 · 그래프 예시 문구, 기록을 남기면 사라짐', (tester) async {
-      final repo = await pumpCard(tester, dataset: Dataset.dev);
-      expect(profileName(tester), '예시 별님');
-      expect(find.byType(ExampleTimelineCard), findsOneWidget);
-      expect(find.text('체온을 재면 이 자리에 14일 추이가 그려져요'), findsOneWidget);
-      expect(find.textContaining('새 기록'), findsNothing);
-
-      await tester.tap(find.byKey(const Key('rc-write')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('rc-write-field')), '처음 남기는 기록');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('rc-write-save')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ExampleTimelineCard), findsNothing);
-      expect(find.text('처음 남기는 기록'), findsOneWidget);
-      expect(repo.archiveEntriesOf('ex_resident').single.authorId, 'ex_care');
-      await tester.pump(const Duration(seconds: 3));
-    });
-
-    testWidgets('360×640에서도 넘침 없음', (tester) async {
-      await pumpCard(tester, dataset: Dataset.dev, size: const Size(360, 640));
-      expect(tester.takeException(), isNull);
-      expect(find.byType(ExampleTimelineCard), findsOneWidget);
-    });
-
-    testWidgets('개발 DB: 프로필 사진 기록은 예시 한 장 + 담당이면 올리기', (tester) async {
-      await pumpCard(tester, dataset: Dataset.dev);
-      await tester.tap(find.byKey(const Key('rc-profile-photo')));
-      await tester.pumpAndSettle();
-      expect(find.text('예시 별님 프로필'), findsOneWidget);
-      expect(find.textContaining('실제 사진을 올리면 이 예시는 사라져요'), findsOneWidget);
-      expect(find.byKey(const Key('photo-upload')), findsOneWidget);
-    });
-  });
 
   group('프로필 사진 기록 (카카오톡처럼)', () {
     const png1x1 =

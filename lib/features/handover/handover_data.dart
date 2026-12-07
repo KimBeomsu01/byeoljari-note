@@ -42,8 +42,8 @@ class HandoverData {
     // 내 담당 반만 (간호·사무·야간 당직은 전체 반)
     myClasses = repo.myClasses(me);
     cases = repo.openCases.where((c) => myClasses.contains(c.classId)).toList();
-    final openCaseIds = {for (final c in cases) c.id};
-    bool onCaseCard(Entry e) => e.caseId != null && openCaseIds.contains(e.caseId);
+    // 긴급 카드는 없다 (앱은 이상 · 긴급을 판정하지 않는다). 체온 글은 모두 최신 기록에 보인다.
+    bool onCaseCard(Entry e) => false;
 
     final all = repo.entries.where((e) => repo.isMyEntry(e, myClasses)).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -54,7 +54,10 @@ class HandoverData {
         .where((e) =>
             !onCaseCard(e) &&
             !(isOpenTask(e) && e.measurementId == null) &&
-            (!e.createdAt.isBefore(since) || isOpenTask(e) || (e.scope == EntryScope.facility && e.pinned)))
+            (!e.createdAt.isBefore(since) ||
+                isOpenTask(e) ||
+                (e.scope == EntryScope.facility && e.pinned) ||
+                (e.needsConfirm && repo.confirmTargets(e).contains(me) && !repo.isConfirmed(e.id, me))))
         .toList();
     missed = repo.missedTempResidents(now).where((r) => myClasses.contains(r.classId)).toList();
   }

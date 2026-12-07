@@ -55,7 +55,7 @@ class Staff {
   /// 개발 DB의 예시 자료. 실제 자료가 하나라도 생기면 화면에서 숨긴다.
   final bool example;
 
-  String get displayName => '$name ${title ?? _defaultTitle}';
+  String get displayName => title == name ? name : '$name ${title ?? _defaultTitle}';
   String get _defaultTitle => switch (role) {
         Role.nurse => '간호사',
         Role.director => '원장님',
@@ -80,11 +80,12 @@ class Class {
     required this.id,
     required this.name,
     required this.color,
-    required this.homeroomId,
+    this.homeroomId = '',
     required this.order,
-    required this.sex,
+    this.sex = '',
     this.room,
     this.example = false,
+    this.teacherIds = const [],
   });
   final String id;
   final String name; // 예: '은하수자리'
@@ -97,6 +98,20 @@ class Class {
   final String? room;
   final bool example;
 
+  /// 담당 선생님 (여러 명). 담임([homeroomId])과 함께 이 반 담당이다.
+  final List<String> teacherIds;
+
+  Class copyWith({String? name, List<String>? teacherIds, String? homeroomId}) => Class(
+        id: id,
+        name: name ?? this.name,
+        color: color,
+        homeroomId: homeroomId ?? this.homeroomId,
+        order: order,
+        sex: sex,
+        room: room,
+        teacherIds: teacherIds ?? this.teacherIds,
+      );
+
   Map<String, Object?> toJson() => {
         'id': id,
         'name': name,
@@ -105,17 +120,19 @@ class Class {
         'order': order,
         'sex': sex,
         'room': room,
+        'teacherIds': teacherIds,
         if (example) 'example': true,
       };
   factory Class.fromJson(Map<String, Object?> j) => Class(
         id: j['id'] as String,
         name: j['name'] as String,
         color: j['color'] as int,
-        homeroomId: j['homeroomId'] as String,
+        homeroomId: j['homeroomId'] as String? ?? '',
         order: j['order'] as int,
-        sex: j['sex'] as String,
+        sex: j['sex'] as String? ?? '',
         room: j['room'] as String?,
         example: j['example'] as bool? ?? false,
+        teacherIds: [for (final t in (j['teacherIds'] as List? ?? const [])) t as String],
       );
 }
 
@@ -136,6 +153,10 @@ class Resident {
     this.prnNote,
     this.severe = false,
     this.example = false,
+    this.birthDate,
+    this.admittedAt,
+    this.archivedAt,
+    this.managerIds = const [],
   });
   final String id;
   final String classId;
@@ -170,6 +191,60 @@ class Resident {
   final bool severe;
   final bool example;
 
+  final DateTime? birthDate;
+
+  /// 입소일.
+  final DateTime? admittedAt;
+
+  /// 아카이브(퇴소)한 때. 있으면 앱 · 반 목록에 안 보이고, 관리자 페이지 아카이브에만 있다.
+  final DateTime? archivedAt;
+
+  /// 담당 선생님.
+  final List<String> managerIds;
+
+  bool get archived => archivedAt != null;
+
+  /// 만 나이 (생년월일이 있으면 그걸로).
+  int? ageAt(DateTime now) {
+    final b = birthDate;
+    if (b == null) return age;
+    var a = now.year - b.year;
+    if (now.month < b.month || (now.month == b.month && now.day < b.day)) a--;
+    return a;
+  }
+
+  Resident copyWith({
+    String? classId,
+    String? name,
+    String? sex,
+    DateTime? birthDate,
+    DateTime? admittedAt,
+    DateTime? archivedAt,
+    bool clearArchived = false,
+    List<String>? managerIds,
+    int? order,
+  }) =>
+      Resident(
+        id: id,
+        classId: classId ?? this.classId,
+        name: name ?? this.name,
+        order: order ?? this.order,
+        baselineManual: baselineManual,
+        commutesToSchool: commutesToSchool,
+        sex: sex ?? this.sex,
+        age: age,
+        code: code,
+        diagnosis: diagnosis,
+        cautions: cautions,
+        regularMeds: regularMeds,
+        prnNote: prnNote,
+        severe: severe,
+        birthDate: birthDate ?? this.birthDate,
+        admittedAt: admittedAt ?? this.admittedAt,
+        archivedAt: clearArchived ? null : (archivedAt ?? this.archivedAt),
+        managerIds: managerIds ?? this.managerIds,
+      );
+
   /// 다이얼·아바타에 쓰는 이름 두 글자 (성 뺌).
   String get shortName => name.length >= 3 ? name.substring(name.length - 2) : name;
 
@@ -189,6 +264,10 @@ class Resident {
         'prnNote': prnNote,
         'severe': severe,
         if (example) 'example': true,
+        'birthDate': _iso(birthDate),
+        'admittedAt': _iso(admittedAt),
+        'archivedAt': _iso(archivedAt),
+        'managerIds': managerIds,
       };
   factory Resident.fromJson(Map<String, Object?> j) => Resident(
         id: j['id'] as String,
@@ -206,6 +285,10 @@ class Resident {
         prnNote: j['prnNote'] as String?,
         severe: j['severe'] as bool? ?? false,
         example: j['example'] as bool? ?? false,
+        birthDate: _dt(j['birthDate']),
+        admittedAt: _dt(j['admittedAt']),
+        archivedAt: _dt(j['archivedAt']),
+        managerIds: [for (final t in (j['managerIds'] as List? ?? const [])) t as String],
       );
 }
 
@@ -566,6 +649,9 @@ class Entry {
     this.pinned = false,
     this.updatedAt,
     this.revisions = const [],
+    this.deletedAt,
+    this.deletedBy,
+    this.needsConfirm = false,
   });
   final String id;
   final EntryScope scope;
@@ -588,23 +674,49 @@ class Entry {
   final DateTime? updatedAt;
   final List<EntryRevision> revisions;
 
-  Entry copyWith({Task? task, String? body, DateTime? updatedAt, List<EntryRevision>? revisions}) => Entry(
+  /// 삭제한 글. 기록은 지우지 않고 숨김 표시만 한다 (누가 언제 지웠는지 남는다).
+  final DateTime? deletedAt;
+  final String? deletedBy;
+  bool get isDeleted => deletedAt != null;
+
+  /// "확인해 주세요" 글: 같은 반 담당 선생님(쓴 사람 빼고)이 [확인했어요]를 눌러야 한다.
+  final bool needsConfirm;
+
+  /// 글쓴이가 고치고 지울 수 있는 글인가. 체온 기록·호출 기록처럼 앱이 자동으로 만든 글은 아니다.
+  bool get isPost => measurementId == null && !const {'간호사 호출', '간호사 호출 취소'}.contains(kindLabel);
+
+  Entry copyWith({
+    Task? task,
+    String? body,
+    String? title,
+    DateTime? updatedAt,
+    List<EntryRevision>? revisions,
+    DateTime? deletedAt,
+    String? deletedBy,
+    DateTime? createdAt,
+    String? measurementId,
+    String? caseId,
+  }) =>
+      Entry(
         id: id,
         scope: scope,
         authorId: authorId,
         kindLabel: kindLabel,
-        createdAt: createdAt,
+        createdAt: createdAt ?? this.createdAt,
         classId: classId,
         residentId: residentId,
-        title: title,
+        title: title ?? this.title,
         body: body ?? this.body,
         photoCount: photoCount,
-        measurementId: measurementId,
-        caseId: caseId,
+        measurementId: measurementId ?? this.measurementId,
+        caseId: caseId ?? this.caseId,
         task: task ?? this.task,
         pinned: pinned,
         updatedAt: updatedAt ?? this.updatedAt,
         revisions: revisions ?? this.revisions,
+        deletedAt: deletedAt ?? this.deletedAt,
+        deletedBy: deletedBy ?? this.deletedBy,
+        needsConfirm: needsConfirm,
       );
 
   Entry withTask(Task t) => copyWith(task: t);
@@ -626,6 +738,9 @@ class Entry {
         'pinned': pinned,
         'updatedAt': _iso(updatedAt),
         'revisions': [for (final r in revisions) r.toJson()],
+        'deletedAt': _iso(deletedAt),
+        'deletedBy': deletedBy,
+        if (needsConfirm) 'needsConfirm': true,
       };
   factory Entry.fromJson(Map<String, Object?> j) => Entry(
         id: j['id'] as String,
@@ -644,6 +759,9 @@ class Entry {
         pinned: j['pinned'] as bool? ?? false,
         updatedAt: _dt(j['updatedAt']),
         revisions: [for (final r in (j['revisions'] as List? ?? const [])) EntryRevision.fromJson((r as Map).cast())],
+        deletedAt: _dt(j['deletedAt']),
+        deletedBy: j['deletedBy'] as String?,
+        needsConfirm: j['needsConfirm'] as bool? ?? false,
       );
 }
 
@@ -800,7 +918,8 @@ extension CallLevelInfo on CallLevel {
       };
 }
 
-enum CallStatus { open, done }
+/// canceled: 앱에서 호출한 선생님이 취소함 (지우지 않고 남긴다).
+enum CallStatus { open, done, canceled }
 
 /// 의료 호출 한 건 (간호사 ↔ 촉탁의). 앱의 "간호 선생님에게 알림"도 여기로 들어온다.
 class MedicalCall {
@@ -844,6 +963,7 @@ class MedicalCall {
   final String? forwardedBy;
 
   bool get isOpen => status == CallStatus.open;
+  bool get isCanceled => status == CallStatus.canceled;
   bool get forwarded => doctorId != null;
 
   MedicalCall copyWith({
@@ -1161,4 +1281,80 @@ class SlotStatus {
   final DateTime at;
   final SlotState state;
   final Measurement? measurement;
+}
+
+/// 관리자 기록 한 줄 (별님 추가 · 입소 · 내용 변경 · 퇴소(아카이브) · 복원 · 반 · 선생님 변경).
+/// 관리자 페이지에서 검색하고, PC 별님카드의 "기록"에 그 별님 것만 보인다.
+class RosterLog {
+  const RosterLog({required this.id, required this.at, required this.by, required this.text, this.residentId, this.classId});
+  final String id;
+  final DateTime at;
+  final String by;
+  final String text;
+  final String? residentId;
+  final String? classId;
+
+  Map<String, Object?> toJson() =>
+      {'id': id, 'at': _iso(at), 'by': by, 'text': text, 'residentId': residentId, 'classId': classId};
+  factory RosterLog.fromJson(Map<String, Object?> j) => RosterLog(
+        id: j['id'] as String,
+        at: _dt(j['at'])!,
+        by: j['by'] as String,
+        text: j['text'] as String,
+        residentId: j['residentId'] as String?,
+        classId: j['classId'] as String?,
+      );
+}
+
+/// 복약 가이드 블록 하나: 글 · 사진 · PDF.
+enum MedBlockType { text, image, pdf }
+
+class MedGuideBlock {
+  const MedGuideBlock({required this.id, required this.type, this.text = '', this.url, this.name});
+  final String id;
+  final MedBlockType type;
+
+  /// 글 블록의 내용.
+  final String text;
+
+  /// 사진 · PDF 블록의 파일 주소 (/api/photo/..).
+  final String? url;
+
+  /// 올린 파일 이름 (PDF).
+  final String? name;
+
+  MedGuideBlock copyWith({String? text, String? url, String? name}) =>
+      MedGuideBlock(id: id, type: type, text: text ?? this.text, url: url ?? this.url, name: name ?? this.name);
+
+  Map<String, Object?> toJson() => {'id': id, 'type': type.name, 'text': text, 'url': url, 'name': name};
+  factory MedGuideBlock.fromJson(Map<String, Object?> j) => MedGuideBlock(
+        id: j['id'] as String,
+        type: _enum(MedBlockType.values, j['type']),
+        text: j['text'] as String? ?? '',
+        url: j['url'] as String?,
+        name: j['name'] as String?,
+      );
+}
+
+/// 복약 가이드 (시설 전체 공지 한 장). 글 · 사진 · PDF 블록을 섞어 쓴다. 간호 선생님 · 관리자가 고친다.
+class MedGuide {
+  const MedGuide({required this.blocks, required this.updatedBy, required this.updatedAt});
+  final List<MedGuideBlock> blocks;
+  final String updatedBy;
+  final DateTime updatedAt;
+
+  /// 글 블록만 이어 붙인 내용 (타일 미리보기).
+  String get body => [for (final b in blocks) if (b.type == MedBlockType.text && b.text.trim().isNotEmpty) b.text.trim()].join('\n');
+
+  Map<String, Object?> toJson() =>
+      {'blocks': [for (final b in blocks) b.toJson()], 'updatedBy': updatedBy, 'updatedAt': _iso(updatedAt)};
+
+  /// 예전 형식({body})은 글 블록 하나로 읽는다.
+  factory MedGuide.fromJson(Map<String, Object?> j) => MedGuide(
+        blocks: j['blocks'] is List
+            ? [for (final b in j['blocks'] as List) MedGuideBlock.fromJson((b as Map).cast())]
+            : [MedGuideBlock(id: 'b1', type: MedBlockType.text, text: j['body'] as String? ?? '')],
+        updatedBy: j['updatedBy'] as String,
+        updatedAt: _dt(j['updatedAt'])!,
+      );
 }
