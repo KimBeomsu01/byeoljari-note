@@ -9,7 +9,7 @@ final repoProvider = ChangeNotifierProvider<InMemoryRepository>((ref) => InMemor
 /// 지금 화면이 모바일(mobile)인지 PC(pc)인지. PC 셸에서 덮어쓴다.
 final screenKindProvider = Provider<String>((ref) => 'mobile');
 
-/// 주소 → 화면 종류: `/doctor` 의료진 협진 포털, `/pc` 오피스 웹(PC), 그 밖 모바일.
+/// 주소 → 화면 종류: `/pc` 오피스 웹(PC), 그 밖 모바일.
 String screenKindOf(String path) {
   bool under(String p) => path == p || path.startsWith('$p/');
   if (under('/pc')) return 'pc';

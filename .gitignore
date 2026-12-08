@@ -51,3 +51,6 @@ test/screenshots/out/
 # 환경 파일 묶음 (.env 포함) — 올리지 않는다
 backend/환경.zip
 *.zip
+
+# 서버 열쇠
+*.pem

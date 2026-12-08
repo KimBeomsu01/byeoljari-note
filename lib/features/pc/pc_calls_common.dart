@@ -47,7 +47,7 @@ MedicalCall? shownCall(WidgetRef ref) {
   final repo = ref.watch(repoProvider);
   final id = ref.watch(selectedCallProvider);
   final me = ref.watch(currentUserProvider);
-  final doctor = ref.watch(screenKindProvider) == 'doctor' || repo.staff(me).role == Role.doctor;
+  final doctor = repo.staff(me).role == Role.doctor;
   final all = doctor ? repo.callsForDoctor(me) : repo.calls;
   if (id != null) {
     for (final c in all) {

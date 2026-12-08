@@ -70,7 +70,9 @@ export class Store {
   }
 
   _apply(s) {
-    if (!s.state || s.state.schema !== 2) throw new ApiError(500, '저장된 자료 형식을 읽지 못했어요. 관리자에게 알려 주세요.');
+    // 빈 DB (서버를 처음 켠 직후): Flutter와 같은 빈 자료에서 시작한다. 첫 저장 때 서버에 생긴다.
+    if (s.state == null) s = { ...s, state: emptyState() };
+    if (s.state.schema !== 2) throw new ApiError(500, '저장된 자료 형식을 읽지 못했어요. 관리자에게 알려 주세요.');
     this.version = s.version;
     this.login = s.login ?? null;
     this.member = s.member ?? null;
@@ -117,6 +119,11 @@ export class Store {
         } catch (e2) {
           this.onError('저장하지 못했어요. 새로고침해 주세요.');
         }
+      } else if (e.status === 403) {
+        // 서버가 막은 변경 (내 권한 밖): 내 화면의 변경을 버리고 서버 자료로 되돌린다.
+        this._ops.length = 0;
+        try { this._apply(await request('state')); this.onChange(); } catch { /* 다음 동기화 때 맞춰진다 */ }
+        this.onError(`저장하지 못했어요. ${e.message}`);
       } else if (e.status === 401) {
         this.onLost('로그인이 끝났어요 (서버를 다시 켰거나 12시간이 지났어요). 다시 로그인해 주세요.');
       } else {
@@ -165,4 +172,14 @@ export class Store {
       if (e.status === 401) this.onLost('로그인이 끝났어요 (서버를 다시 켰거나 12시간이 지났어요). 다시 로그인해 주세요.');
     }
   }
+}
+
+/// 빈 자료 (Flutter InMemoryRepository(dataset: dev).toSnapshot() 과 같은 모양).
+function emptyState() {
+  return {
+    v: 1, schema: 2, dataset: 'dev', seq: 0, savedAt: null,
+    roster: { staff: [], classes: [], residents: [], placement: {}, permissions: {}, shiftTemplate: {}, users: {}, previousHomeroom: {} },
+    guidelines: [], measurements: [], cases: [], events: [], entries: [], notices: [], replies: [], receipts: [], noticesSeenAt: {},
+    calendar: [], calls: [], messages: [], prescriptions: [], approvals: [], signs: [], photos: [], logs: [], medGuide: null, reads: {},
+  };
 }

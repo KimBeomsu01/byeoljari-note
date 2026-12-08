@@ -1,0 +1,20 @@
+# 인터넷 서버(AWS 등)에서 쓰는 설정. compose.yaml 과 같이 읽는다:
+#   docker compose -f compose.yaml -f compose.server.yaml up -d
+# - 80번 포트로 연다 (주소 뒤에 :8093 을 붙이지 않아도 된다).
+# - 서버에서는 이미지를 만들지 않는다. 내 PC에서 만든 이미지를 받아 쓴다 (SETUP.md).
+# - 서버가 꺼졌다 켜져도 자동으로 다시 뜬다.
+services:
+  postgres:
+    restart: unless-stopped
+  app:
+    image: byeoljari-new2-app:latest
+    pull_policy: never
+    restart: unless-stopped
+    ports: !override
+      - "80:8080"
+    volumes: !override
+      - ./web:/web:ro
+  passkey-verifier:
+    image: byeoljari-new2-passkey-verifier:latest
+    pull_policy: never
+    restart: unless-stopped

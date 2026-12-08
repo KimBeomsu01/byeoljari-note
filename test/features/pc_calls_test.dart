@@ -1,11 +1,10 @@
-// PC 의료 호출 흐름: 앱 간호쌤 호출 → 의료 호출함(간호사) → 의료진 채팅으로 보내기 → 의료진 협진 포털(의사).
-// 채팅함은 목록 사이에서 아래로 펼쳐진다. 간호사 = 의료진별 방, 의사 = 별님별 방. 오른쪽 처방 기록은 날짜순.
+// PC 의료 호출 흐름 (예전 의료 호출함 화면): 앱 간호쌤 호출 → 의료 호출함(간호사) → 의료진 채팅으로 보내기.
+// 채팅함은 목록 사이에서 아래로 펼쳐진다 (의료진별 방). 오른쪽 처방 기록은 날짜순.
 import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/core/seed.dart' as seed;
 import 'package:byeoljari_note/core/theme.dart';
 import 'package:byeoljari_note/features/pc/pc_calls_page.dart';
-import 'package:byeoljari_note/features/pc/pc_doctor_page.dart';
 import 'package:byeoljari_note/features/pc/pc_medical_rooms.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,10 +21,9 @@ void screen(WidgetTester tester, {double w = 1440, double h = 1000}) {
   addTearDown(tester.view.reset);
 }
 
-/// pc_shell 처럼 왼쪽 레일(80) · 머리(64) 자리를 비우고 페이지를 그린다. [doctor]가 바뀌면 의사 ↔ 간호사 화면.
+/// pc_shell 처럼 왼쪽 레일(80) · 머리(64) 자리를 비우고 의료 호출함을 그린다.
 Future<ProviderContainer> pumpPc(WidgetTester tester, InMemoryRepository repo,
-    {String? user, ValueNotifier<bool>? doctor}) async {
-  final showDoctor = doctor ?? ValueNotifier(false);
+    {String? user}) async {
   await tester.pumpWidget(ProviderScope(
     overrides: [
       repoProvider.overrideWith((_) => repo),
@@ -41,13 +39,7 @@ Future<ProviderContainer> pumpPc(WidgetTester tester, InMemoryRepository repo,
           Expanded(
             child: Column(children: [
               const SizedBox(height: 64),
-              Expanded(
-                child: ValueListenableBuilder<bool>(
-                  key: const ValueKey('page-switch'),
-                  valueListenable: showDoctor,
-                  builder: (_, d, _) => d ? const PcDoctorPage() : const PcCallsPage(),
-                ),
-              ),
+              const Expanded(child: PcCallsPage(key: ValueKey('page-switch'))),
             ]),
           ),
         ]),
@@ -121,11 +113,10 @@ void main() {
     expect(repo.roomUnread('kang_dahye', 'res:${rid('이서준')}'), greaterThan(0), reason: '의사 쪽 별님 채팅방에 알림');
   });
 
-  testWidgets('간호사가 의료진에게 보내기 → 의료진 협진 포털 호출함(혜진원) · 별님 채팅방 알림', (tester) async {
+  testWidgets('간호사가 의료진에게 보내기 → 보낸 의료진 채팅이 펼쳐진다 · 의사 쪽 별님 채팅방 알림', (tester) async {
     screen(tester);
     final repo = demo();
-    final doctor = ValueNotifier(false);
-    final container = await pumpPc(tester, repo, doctor: doctor);
+    await pumpPc(tester, repo);
     final call = repo.openCalls.firstWhere((c) => c.residentId == rid('강시우'));
 
     await tester.tap(find.byKey(ValueKey('forward-${call.id}')));
@@ -140,23 +131,9 @@ void main() {
     expect(find.byKey(const ValueKey('body-doc:yoon_seojin')), findsOneWidget, reason: '보낸 의료진 채팅이 펼쳐진다');
     expect(find.textContaining('윤서진 원장에게 강시우 별님 호출을 보냈어요'), findsWidgets);
     await waitToast(tester);
-
-    // 의사(윤서진) 포털
-    container.read(currentUserProvider.notifier).state = 'yoon_seojin';
-    container.read(openRoomProvider.notifier).open(null);
-    doctor.value = true;
-    await tester.pumpAndSettle();
-    expect(find.text('혜진원'), findsWidgets);
-    expect(find.byKey(ValueKey('doctor-call-${call.id}')), findsOneWidget);
-    expect(find.byKey(ValueKey('room-res:${rid('강시우')}')), findsOneWidget);
-    expect(find.byKey(ValueKey('room-res:${rid('이서준')}')), findsNothing, reason: '다른 의사에게 간 호출은 안 보인다');
+    expect(repo.callsForDoctor('yoon_seojin').map((c) => c.id), contains(call.id));
+    expect(repo.callsForDoctor('kang_dahye').map((c) => c.id), isNot(contains(call.id)), reason: '다른 의사에게는 안 간다');
     expect(repo.roomUnread('yoon_seojin', 'res:${rid('강시우')}'), greaterThan(0));
-
-    await tester.tap(find.byKey(ValueKey('doctor-call-${call.id}')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('body-res:${rid('강시우')}')), findsOneWidget);
-    expect(repo.roomUnread('yoon_seojin', 'res:${rid('강시우')}'), 0);
-    expect(find.text('비대면 진단서 및 전자처방전 작성'), findsOneWidget);
   });
 
   testWidgets('앱에서 간호쌤 호출이 오면 간호사 호출함에 알림 · 별님카드 기록', (tester) async {
@@ -177,100 +154,15 @@ void main() {
     expect(repo.isNewCall(c, 'park_soyeon'), isFalse);
   });
 
-  testWidgets('의사: 처방 고치기(실시간 저장) → 발행 → 간호사 프리뷰가 발행됨', (tester) async {
-    screen(tester);
-    final repo = demo();
-    final doctor = ValueNotifier(true);
-    final container = await pumpPc(tester, repo, user: 'kang_dahye', doctor: doctor);
-    final call = repo.openCalls.firstWhere((c) => c.residentId == rid('이서준'));
-
-    expect(find.text('비대면 진단서 및 전자처방전 작성'), findsOneWidget);
-    expect(find.text('진단 작성중'), findsOneWidget);
-    expect(find.text('처방 주의: 페니실린계 · 세파계 항생제 절대 금기'), findsOneWidget);
-    // 초안이 채워져 있다
-    String fieldText(String key) => tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
-    expect(fieldText('rx-code'), 'J06.9');
-    expect(fieldText('rx-code-name'), '상세불명의 급성 상기도 감염');
-    expect(fieldText('rx-name-0'), startsWith('어린이타이레놀현탁액'));
-
-    // 소견 고치기 → 잠깐 뒤 저장
-    await tester.enterText(find.byKey(const ValueKey('rx-opinion')), '해열 조치 지시. 1시간 후 재측정 요망.');
-    await tester.pump();
-    expect(find.text('저장 중…'), findsOneWidget);
-    await tester.pump(rxSaveDelay + const Duration(milliseconds: 50));
-    expect(repo.prescriptionOf(call.id)!.opinion, '해열 조치 지시. 1시간 후 재측정 요망.');
-    expect(find.text('실시간 동기화'), findsOneWidget);
-
-    // 처방약 한 줄 추가 (의사가 쓴 글 그대로)
-    await tester.ensureVisible(find.text('처방약 추가'));
-    await tester.tap(find.text('처방약 추가'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('rx-name-2')), '예시 시럽');
-    await tester.enterText(find.byKey(const ValueKey('rx-usage-2')), '의사 지시대로');
-    await tester.enterText(find.byKey(const ValueKey('rx-amount-2')), '1병');
-    await tester.pump(rxSaveDelay + const Duration(milliseconds: 50));
-    final draft = repo.prescriptionOf(call.id)!;
-    expect(draft.issued, isFalse);
-    expect(draft.items, hasLength(3));
-    expect(draft.items.last.name, '예시 시럽');
-    expect(draft.items.last.amount, '1병');
-
-    // 발행 → 확인 대화상자 → 읽기 전용 + 처방전 번호
-    await tester.tap(find.text('전자서명 완료 및 전자처방전 발행·전송'));
-    await tester.pumpAndSettle();
-    expect(find.text('전자처방전을 발행할까요?'), findsOneWidget);
-    await tester.tap(find.text('서명하고 발행'));
-    await tester.pumpAndSettle();
-    final p = repo.prescriptionOf(call.id)!;
-    expect(p.issued, isTrue);
-    expect(p.number, isNotNull);
-    expect(find.text('발행 완료'), findsOneWidget);
-    expect(find.textContaining(p.number!), findsWidgets);
-    expect(find.byKey(const ValueKey('rx-opinion')), findsNothing);
-    await waitToast(tester);
-
-    // 간호사 화면: 같은 저장소라 프리뷰가 바로 발행됨
-    container.read(currentUserProvider.notifier).state = 'park_soyeon';
-    doctor.value = false;
-    await tester.pumpAndSettle();
-    // 간호사 오른쪽 비대면 진단·처방 기록에 날짜와 함께 발행본이 보인다
-    expect(find.text('비대면 진단·처방 기록'), findsOneWidget);
-    expect(find.textContaining(p.number!), findsWidgets);
-    expect(find.textContaining(dateLabel(p.issuedAt!)), findsWidgets);
-    expect(find.textContaining('예시 시럽'), findsOneWidget);
-  });
-
-  testWidgets('의사: 질병코드 없이 발행하면 안내만 하고 발행하지 않는다', (tester) async {
-    screen(tester);
-    final repo = demo();
-    await pumpPc(tester, repo, user: 'kang_dahye', doctor: ValueNotifier(true));
-    final call = repo.openCalls.firstWhere((c) => c.residentId == rid('이서준'));
-    await tester.enterText(find.byKey(const ValueKey('rx-code')), '');
-    await tester.pump(rxSaveDelay + const Duration(milliseconds: 50));
-    await tester.tap(find.text('전자서명 완료 및 전자처방전 발행·전송'));
-    await tester.pumpAndSettle();
-    expect(find.text('전자처방전을 발행할까요?'), findsNothing);
-    expect(repo.prescriptionOf(call.id)!.issued, isFalse);
-    await waitToast(tester);
-  });
-
-
-
   for (final w in [1280.0, 1920.0]) {
-    testWidgets('폭 ${w.toInt()}에서 넘치지 않는다 (간호사 · 의사, 채팅 펼침)', (tester) async {
+    testWidgets('폭 ${w.toInt()}에서 넘치지 않는다 (간호사, 채팅 펼침)', (tester) async {
       screen(tester, w: w, h: 900);
       final repo = demo();
-      final doctor = ValueNotifier(false);
-      final container = await pumpPc(tester, repo, doctor: doctor);
+      await pumpPc(tester, repo);
       await tester.tap(find.byKey(const ValueKey('room-doc:kang_dahye')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      container.read(currentUserProvider.notifier).state = 'kang_dahye';
-      container.read(openRoomProvider.notifier).open('res:${rid('이서준')}');
-      doctor.value = true;
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('비대면 진단서 및 전자처방전 작성'), findsOneWidget);
+      expect(find.byKey(const ValueKey('body-doc:kang_dahye')), findsOneWidget);
     });
   }
 }

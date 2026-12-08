@@ -91,7 +91,7 @@ async function signup() {
       <div style="margin-top:4px;font-size:12px;color:var(--g500)">가입하면 관리자가 확인하고 승인해요.</div>
       <label class="field" style="margin-top:20px">${icon('badge_outlined', 20)}<input name="name" placeholder="이름" aria-label="이름"></label>
       <label class="field" style="margin-top:10px">${icon('person_outline_rounded', 20)}<input name="id" autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="아이디 (영문 · 숫자)" aria-label="아이디"></label>
-      <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="pw" type="password" autocomplete="new-password" placeholder="비밀번호 (4자 이상)" aria-label="비밀번호"></label>
+      <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="pw" type="password" autocomplete="new-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호"></label>
       <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="pw2" type="password" autocomplete="new-password" placeholder="비밀번호 확인" aria-label="비밀번호 확인"></label>
       <div style="margin-top:18px;font-size:13px;font-weight:700;color:var(--g800)">담당 반 (안 골라도 돼요 · 나중에 관리자 페이지에서 정해요)</div>
       <div class="chips" style="margin-top:8px" data-classes><span style="font-size:12px;color:var(--g500)">반 목록을 불러오는 중…</span></div>
@@ -126,7 +126,7 @@ async function signup() {
     let problem = null;
     if (!name) problem = '이름을 적어 주세요';
     else if (!/^[A-Za-z0-9_.-]{3,20}$/.test(id)) problem = '아이디는 영문 · 숫자 3~20자로 적어 주세요';
-    else if (pw.length < 4) problem = '비밀번호는 4자 이상으로 적어 주세요';
+    else if (pw.length < 8) problem = '비밀번호는 8자 이상으로 적어 주세요';
     else if (pw !== form.pw2.value) problem = '비밀번호 확인이 달라요';
     if (problem) { err.hidden = false; err.textContent = problem; return; }
     const btn = form.querySelector('[type="submit"]');

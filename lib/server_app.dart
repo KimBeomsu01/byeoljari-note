@@ -22,7 +22,7 @@ import 'server_feedback_stub.dart' if (dart.library.js_interop) 'server_feedback
 import 'tab_token_stub.dart' if (dart.library.js_interop) 'tab_token_web.dart';
 
 /// 서버(도커) 연결 앱. 로그인한 계정에 따라 서버가 알려 준 DB(시연 · 개발)를 연다.
-/// 주소가 /pc 로 시작하면 PC 화면(오피스 웹), /doctor 는 의료진 협진 포털, 그 밖에는 모바일 화면.
+/// 주소가 /pc 로 시작하면 PC 화면(오피스 웹), 그 밖에는 모바일 화면.
 class ServerApp extends StatefulWidget {
   const ServerApp({super.key, required this.api, required this.path});
 
@@ -61,7 +61,7 @@ class _ServerAppState extends State<ServerApp> {
   }
 
   // ── 로그인 유지: 웹은 탭마다(sessionStorage), 설치형 앱은 기기에(shared_preferences) 토큰을 둔다.
-  // 웹에서 탭마다 따로 두는 까닭: 같은 브라우저에서 /pc 와 /doctor 를 다른 계정으로 같이 연다.
+  // 웹에서 탭마다 따로 두는 까닭: 같은 브라우저의 탭마다 다른 계정으로 같이 연다.
   static const _tokenKey = 'byeoljari_server_token';
 
   Future<String?> _savedToken() async =>
@@ -123,19 +123,6 @@ class _ServerAppState extends State<ServerApp> {
       }
       final snapshot = await store.load();
       if (!mounted) return;
-      // 의료진 계정은 의료진 협진 포털(/doctor)에서만, 그 포털은 의료진 계정만.
-      if (store.doctor != (kind == 'doctor')) {
-        if (mode == _LoginMode.restore) {
-          // 이 브라우저의 다른 탭 로그인(쿠키)이 이 화면용이 아니다: 오류 없이 빈 로그인 화면으로.
-          store.client.close();
-          store = _ServerStore(widget.api);
-          return;
-        }
-        throw _ServerError(
-          403,
-          kind == 'doctor' ? '의료진 협진 포털은 의료진 계정으로 로그인해 주세요.' : '의료진 계정은 의료진 협진 포털(주소 끝 /doctor)에서 로그인해 주세요.',
-        );
-      }
       // 서버가 알려 준 자료 종류 (demo 시연 DB · dev 개발 DB)
       final dataset = store.dataset == 'demo' ? Dataset.demo : Dataset.dev;
       final repo = InMemoryRepository(dataset: dataset, snapshot: snapshot, store: store);
@@ -232,7 +219,6 @@ class _ServerAppState extends State<ServerApp> {
     }
     return MaterialApp(
       title: switch (kind) {
-        'doctor' => '별자리노트 · 의료진 협진 포털',
         'pc' => '별자리노트 · 오피스 웹',
         _ => '별자리노트',
       },
@@ -245,7 +231,6 @@ class _ServerAppState extends State<ServerApp> {
       // 로그인 화면에서 뒤로가기를 눌러도 앱 밖(이전 사이트 · 홈 화면)으로 나가지 않는다.
       home: PopScope(canPop: false, child: _LoginPage(
         pc: isPc,
-        doctor: kind == 'doctor',
         login: login,
         password: password,
         busy: busy,
@@ -253,10 +238,8 @@ class _ServerAppState extends State<ServerApp> {
         onPassword: () => _open(_LoginMode.password),
         onPasskey: passkeyButtonAvailable ? () => _open(_LoginMode.passkey) : null,
         onRegister: passkeyButtonAvailable ? () => _open(_LoginMode.register) : null,
-        // 회원가입 (의료진 협진 포털은 가입 없음)
-        onSignup: kind == 'doctor'
-            ? null
-            : (ctx) => Navigator.of(ctx).push(MaterialPageRoute(
+        // 회원가입
+        onSignup: (ctx) => Navigator.of(ctx).push(MaterialPageRoute(
                   builder: (_) => SignupPage(
                     loadClasses: () async => [
                       for (final c in ((await store.request('signup/classes'))['classes'] as List))
@@ -286,7 +269,6 @@ class _ServerAppState extends State<ServerApp> {
 class _LoginPage extends StatelessWidget {
   const _LoginPage({
     required this.pc,
-    this.doctor = false,
     required this.login,
     required this.password,
     required this.busy,
@@ -301,9 +283,6 @@ class _LoginPage extends StatelessWidget {
 
   /// [회원가입] (가입 화면을 연다).
   final void Function(BuildContext context)? onSignup;
-
-  /// 의료진 협진 포털 주소(/doctor)로 들어왔을 때.
-  final bool doctor;
   final TextEditingController login;
   final TextEditingController password;
   final bool busy;
@@ -368,7 +347,7 @@ class _LoginPage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          doctor ? '의료진 협진 포털' : (pc ? '관리자 페이지' : '생활관'),
+                          pc ? '관리자 페이지' : '생활관',
                           style: const TextStyle(fontSize: T.caption, fontWeight: FontWeight.w600, color: Ds.gray600),
                         ),
                       ],
@@ -484,9 +463,7 @@ class _LoginPage extends StatelessWidget {
                     if (kIsWeb) ...[
                       const SizedBox(height: 16),
                       Text(
-                        doctor
-                            ? '의료진 전용 주소예요. 오피스 웹은 주소 끝에 /pc 를 붙여서 열어요.'
-                            : (pc ? '모바일 화면은 주소 끝의 /pc 를 빼고 열어요.' : 'PC 화면은 주소 끝에 /pc 를 붙여서 열어요.'),
+                        pc ? '모바일 화면은 주소 끝의 /pc 를 빼고 열어요.' : 'PC 화면은 주소 끝에 /pc 를 붙여서 열어요.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: T.caption, color: Ds.gray500),
                       ),
@@ -514,10 +491,9 @@ class _ServerStore implements SnapshotStore {
   final client = http.Client();
   String? token;
 
-  /// 서버가 알려 준 로그인 계정 · 자료 종류(demo 시연 / dev 개발) · 의료진 계정인지. 계정 목록은 서버 .env 에만 있다.
+  /// 서버가 알려 준 로그인 계정 · 자료 종류(demo 시연 / dev 개발). 계정 목록은 서버 .env 에만 있다.
   String? login;
   String? dataset;
-  bool doctor = false;
 
   /// 사용해 보기 계정: "자료 처음 상태로"를 막는다 · 모바일 사용자 이름을 바꿔 보여 준다.
   bool noReset = false;
@@ -563,7 +539,6 @@ class _ServerStore implements SnapshotStore {
     _version = stored['version'] as int;
     login = stored['login'] as String?;
     dataset = stored['dataset'] as String?;
-    doctor = stored['doctor'] == true;
     noReset = stored['noReset'] == true;
     userName = stored['userName'] as String?;
     member = (stored['member'] as Map?)?.cast<String, dynamic>();
@@ -599,9 +574,10 @@ class _ServerStore implements SnapshotStore {
     _sync = null;
   }
 
-  Future<bool> _pull() async {
+  /// [force]: 서버가 내 저장을 막았을 때. 버전이 같아도 서버 자료로 되돌린다.
+  Future<bool> _pull({bool force = false}) async {
     final r = repo;
-    if (r == null || _writing || r.hasPendingSave) return false;
+    if (r == null || _writing || (!force && r.hasPendingSave)) return false;
     try {
       final stored = await request('state');
       if (login != null && stored['login'] != login) {
@@ -610,7 +586,7 @@ class _ServerStore implements SnapshotStore {
       }
       final version = stored['version'] as int;
       final state = stored['state'];
-      if (version == _version || _writing || r.hasPendingSave) return false;
+      if (!force && (version == _version || _writing || r.hasPendingSave)) return false;
       if (state is! Map || state['schema'] != 2) return false;
       _version = version;
       _conflict = false;
@@ -651,6 +627,11 @@ class _ServerStore implements SnapshotStore {
           return;
         }
         saveError('저장하지 못했어요. ${error.message}');
+        if (error.status == 403) {
+          // 서버가 막은 변경 (내 권한 밖): 내 화면의 변경을 버리고 서버 자료로 되돌린다.
+          _writing = false;
+          await _pull(force: true);
+        }
         if (reset) rethrow;
       } catch (_) {
         saveError('서버 연결을 확인해 주세요. 기록을 저장하지 못했어요.');

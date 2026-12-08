@@ -1,4 +1,4 @@
-// 공통 화면 부품 (docs/design.md). 화면마다 비슷한 것을 새로 만들지 말고 이걸 쓴다.
+// 공통 화면 부품. 화면마다 비슷한 것을 새로 만들지 말고 이걸 쓴다.
 import 'package:flutter/material.dart';
 
 import 'avatar.dart';

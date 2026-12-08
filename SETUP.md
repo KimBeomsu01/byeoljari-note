@@ -1,15 +1,14 @@
-# 개발 환경 설정 (팀원용)
+# 설정 (팀원용)
 
-이 문서만 따라 하면 내 컴퓨터에서 별자리노트 서버 + DB를 똑같이 켤 수 있어요.
-처음 한 번은 30분쯤 걸려요 (대부분 설치 시간). 그다음부터는 명령 한두 줄이에요.
+별자리노트 서버 + DB를 내 컴퓨터에서 켜는 방법과, 인터넷 서버에 올리는 방법이에요.
 
 ```
-[브라우저 / 폰]  →  [앱 서버 :8093]  →  [DB (PostgreSQL)]
-                     build/web 화면        시연 DB · 개발 DB
-                     /api 처리
+[브라우저 / 폰]  →  [앱 서버]  →  [DB (PostgreSQL)]
+                    build/web 화면    회원 · 기록 · 사진
+                    /api 처리
 ```
-- 앱 서버와 DB는 **Docker** 안에서 돌아요. `backend/compose.yaml` 하나에 다 들어 있어요.
-- 화면(Flutter 웹)은 내 컴퓨터에서 **빌드**해서 `build/web`에 만들고, 서버가 그 폴더를 그대로 보여 줘요.
+- 앱 서버와 DB는 **Docker** 안에서 돌아요 (`backend/compose.yaml`).
+- 화면은 내 컴퓨터에서 **빌드**해서 `build/web`에 만들고, 서버가 그 폴더를 그대로 보여 줘요.
 
 ---
 
@@ -17,12 +16,10 @@
 
 | 무엇 | 어디서 | 저장소에 있나 |
 |---|---|---|
-| 코드 | GitHub 저장소 (`v1.01` 브랜치) | ✅ 있어요 |
-| **`.env` 파일** | **팀장에게 비공개로** (카톡 등) | ❌ 없어요. 공개 저장소라 일부러 뺐어요 |
+| 코드 | GitHub 저장소 (`aws_3.00` 브랜치) | ✅ 있어요 |
+| **`.env` 파일** | **팀장에게 비공개로** | ❌ 없어요. 공개 저장소라 일부러 뺐어요 |
 
-`.env`에는 DB 비밀번호, 로그인 비밀번호, 계정 목록이 들어 있어요. **절대 GitHub에 올리거나 공개된 곳에 붙이지 마세요.**
-
----
+`.env`에는 DB 비밀번호와 관리자 비밀번호가 들어 있어요. **절대 GitHub에 올리거나 공개된 곳에 붙이지 마세요.**
 
 ## 1. 프로그램 설치 (처음 한 번)
 
@@ -32,161 +29,146 @@
 | Docker Desktop | https://www.docker.com/products/docker-desktop | `docker compose version` |
 | Flutter SDK 3.50 이상 (stable) | https://docs.flutter.dev/get-started/install | `flutter --version` |
 
-- Docker Desktop은 설치 후 **실행해 둬야** 해요 (작업 표시줄에 고래 아이콘).
-- Flutter는 압축을 푼 폴더의 `bin`을 PATH에 넣어요. `flutter --version`이 나오면 돼요.
-- 웹 빌드만 하면 되니 Android Studio·Xcode는 지금은 없어도 돼요.
-
----
+- Docker Desktop은 설치 후 **실행해 둬야** 해요.
+- 웹 빌드만 하면 Android Studio · Xcode는 없어도 돼요.
+- OneDrive · iCloud처럼 동기화되는 폴더 안에 받지 마세요. 빌드가 느려지거나 깨져요.
 
 ## 2. 코드 받기
 
-PowerShell에서:
 ```powershell
-cd C:\dev                      # 원하는 폴더 (OneDrive·바탕화면처럼 동기화되는 폴더는 피하기)
 git clone https://github.com/KimBeomsu01/byeoljari-note.git
 cd byeoljari-note
-git checkout v1.01
+git checkout aws_3.00
 ```
-
----
 
 ## 3. `.env` 넣기
 
-팀장에게 받은 `.env` 파일을 **`backend` 폴더 안에** 넣어요.
-```
-byeoljari-note/
-  backend/
-    .env            ← 여기
-    .env.example
-    compose.yaml
-```
-- 파일 이름이 정확히 `.env`인지 확인 (윈도우가 `.env.txt`로 바꾸는 경우가 있어요).
-- 받은 파일이 없다면: `backend/.env.example`을 복사해서 `backend/.env`로 이름을 바꾸고 값을 채워요. 각 값의 뜻은 파일 안에 적혀 있어요.
+받은 `.env` 파일을 **`backend` 폴더 안에** 넣어요. 파일 이름이 정확히 `.env`인지 확인해요 (윈도우가 `.env.txt`로 바꾸는 경우가 있어요).
+받은 파일이 없으면 `backend/.env.example`을 복사해 `backend/.env`로 만들고 값을 채워요.
 
----
+| 값 | 뜻 |
+|---|---|
+| `POSTGRES_PASSWORD` | DB 비밀번호. DB를 처음 만들 때 정해져요 |
+| `APP_ADMIN_PASSWORD` | 첫 관리자 계정(`admin`)의 비밀번호 |
 
-## 4. 화면(웹) 빌드
+## 4. 화면 빌드
 
 **PowerShell에서** (또는 탐색기에서 `build_server_web.bat` 더블클릭):
 ```powershell
 .\build_server_web.bat
 ```
-맥이라면 터미널에서:
+맥이라면:
 ```bash
 flutter pub get
 flutter build web --release --dart-define=API_BASE_URL=/api/
 ```
-- 끝나면 `build/web` 폴더가 생겨요. 처음엔 몇 분 걸려요.
-- ⚠️ **윈도우에서는 Git Bash로 빌드하지 마세요.** Git Bash가 `/api/`를 `C:/Program Files/Git/api/`로 바꿔 버려서, 접속하면 "서버에 연결하지 못했어요"만 떠요. PowerShell이나 bat 파일로만 빌드해요.
-
----
+- 끝나면 `build/web`이 생겨요. `web/m`(일반 웹)도 `build/web/m`으로 같이 복사돼요.
+- ⚠️ **윈도우에서는 Git Bash로 빌드하지 마세요.** `/api/`가 `C:/Program Files/Git/api/`로 바뀌어서 "서버에 연결하지 못했어요"만 떠요.
 
 ## 5. 서버 + DB 켜기
 
 ```powershell
 cd backend
 docker compose up -d
+docker compose ps        # app · postgres · passkey-verifier 가 Up 이면 돼요
 ```
-- 처음엔 이미지를 받고 만드느라 몇 분 걸려요.
-- 처음 켜질 때 자동으로:
-  1. DB(`byeoljari_dev`, `byeoljari_demo`)를 만들고 (`backend/db-init/`)
-  2. 서버가 표를 만들고
-  3. 처음 로그인하면 앱이 **시연 자료**(가상 별님 36명, 호출·채팅 시나리오)를 채워요.
-- 잘 켜졌는지 확인:
-  ```powershell
-  docker compose ps
-  ```
-  `app`, `postgres`, `passkey-verifier` 세 개가 `Up`이고 postgres는 `(healthy)`면 돼요.
-
----
+처음 켜질 때 DB와 표, 관리자 계정(`admin`)이 자동으로 만들어져요.
 
 ## 6. 접속
 
-| 화면 | 주소 | 계정 |
-|---|---|---|
-| 모바일 (인수인계 · 체온 측정 · 별님카드) | http://localhost:8093/ | `demo` 또는 `dev` 계정 |
-| PC (현황판 · 일정 · 의료 호출함) | http://localhost:8093/pc | `demo` 또는 `dev` 계정 |
-| 의료진 협진 포털 | http://localhost:8093/doctor | `doctor` 계정만 |
+| 화면 | 주소 |
+|---|---|
+| 휴대폰 (일반 웹) | http://localhost:8093/m |
+| 휴대폰 (Flutter 웹) | http://localhost:8093/ |
+| 관리자 페이지 | http://localhost:8093/pc |
 
-- 계정 아이디는 `.env`의 `APP_ACCOUNTS`에 있어요. 비밀번호는 `APP_TEST_PASSWORD`.
-- `demo` 계정 = 시연 DB (가상 자료 전부), `dev` 계정 = 개발 DB (예시 카드만).
-- 모바일 화면은 크롬에서 F12 → 휴대폰 모양 아이콘을 누르면 폰 크기로 보여요.
+- 처음에는 `admin`으로 `/pc`에 들어가 별님반과 별님을 만들어요.
+- 선생님은 로그인 화면에서 회원가입 → 관리자가 `/pc` › 선생님 관리에서 승인.
 
 ### 같은 와이파이의 폰에서 보기
 1. 서버 PC의 IP 찾기: PowerShell에서 `ipconfig` → "IPv4 주소"
-2. 폰에서 `http://<서버 PC IP>:8093/`
+2. 폰에서 `http://<서버 PC IP>:8093/m`
 3. 안 열리면 서버 PC의 방화벽에서 8093을 열어요 (**관리자** PowerShell):
    ```powershell
    New-NetFirewallRule -DisplayName "byeoljari 8093" -Direction Inbound -Protocol TCP -LocalPort 8093 -Action Allow
    ```
-   회사·학교 와이파이는 기기끼리 접속을 막아 둔 곳도 있어요. 그때는 폰 핫스팟에 PC를 붙여 보세요.
-
-> IP 주소는 문서·코드에 적어 올리지 마세요 (공개 저장소).
-
----
 
 ## 7. 평소 개발할 때
 
 | 상황 | 할 일 |
 |---|---|
-| 새 코드 받기 | `git pull` |
-| 화면(`lib/`)을 바꿨어요 | `.\build_server_web.bat` → 브라우저 새로고침 (서버는 그대로) |
+| Flutter 화면(`lib/`)을 바꿨어요 | `.\build_server_web.bat` → 브라우저 새로고침 |
+| 일반 웹(`web/m/`)을 바꿨어요 | `.\build_server_web.bat` (또는 `web\m`을 `build\web\m`으로 복사) → 새로고침 |
 | 서버 코드(`backend/*.dart`)를 바꿨어요 | `cd backend` → `docker compose up -d --build` |
 | `.env`를 바꿨어요 | `cd backend` → `docker compose up -d` |
-| 화면만 빠르게 고쳐 보기 (서버 없이) | `run_chrome.bat` (자료는 브라우저 안에만 저장) |
 | 테스트 | `flutter test`, `flutter analyze` |
 
-- 서버를 다시 켜면 로그인이 풀려요. 열어 둔 탭은 다시 로그인하면 돼요.
-- 시연 자료를 처음 상태로: 앱 오른쪽 위 프로필 → **"시연 자료 처음 상태로"**.
-
----
+- 휴대폰 화면 기능은 Flutter와 `/m` **두 군데를 같이** 고쳐요 ([`README.md`](README.md)의 "고칠 때 꼭 확인").
+- 서버를 다시 켜면 로그인이 풀려요. 다시 로그인하면 돼요.
 
 ## 8. 끄기 · 정리
 
 ```powershell
 cd backend
 docker compose down          # 끄기. 데이터는 남아요
-docker compose up -d         # 다시 켜기. 데이터 그대로
+docker compose up -d         # 다시 켜기
 ```
-- 켜고 끄기를 여러 번 해도 DB는 하나예요. 파일이 쌓이지 않아요.
-- 서버 코드를 자주 다시 빌드하면 예전 이미지가 쌓여요. 가끔 정리해요:
-  ```powershell
-  docker image prune
-  ```
-  (안 쓰는 이미지만 지워요. DB 데이터는 안 지워져요.)
-- ⚠️ **`docker compose down -v`** 는 DB 데이터까지 **전부 지워요.** 완전히 처음부터 다시 시작할 때만 써요. 그다음 `up -d` 하면 빈 DB부터 다시 만들어져요.
+⚠️ **`docker compose down -v`** 는 DB 데이터까지 **전부 지워요.**
 
 ---
 
-## 9. 자주 나는 문제
+## 인터넷 서버에 올리기 (AWS 등)
+
+리눅스 서버 한 대(메모리 2GB 정도)에 Docker로 올려요. 서버에서는 빌드하지 않고, 내 PC에서 만든 것을 보내요.
+아래에서 `<서버 주소>`는 서버의 IP나 도메인, `<열쇠.pem>`은 서버에 들어가는 열쇠 파일이에요. **둘 다 저장소에 적거나 올리지 않아요.**
+
+**서버 준비 (처음 한 번)**
+1. 서버를 만들어요: Ubuntu, 방화벽(보안 그룹)에서 80(HTTP) · 443(HTTPS)은 모두에게, 22(SSH)는 내 IP에만 열어요.
+2. Docker를 설치해요: `curl -fsSL https://get.docker.com | sudo sh` → `sudo usermod -aG docker ubuntu`
+3. 서버에 `~/byeoljari` 폴더를 만들고 그 안에 `.env`를 둬요 (`POSTGRES_PASSWORD`, `APP_ADMIN_PASSWORD`, `PASSKEY_ORIGIN=http://<서버 주소>`). 내 PC의 `.env`와 다른, 길고 어려운 비밀번호를 써요.
+
+**올리기 (고칠 때마다)** — 내 PC의 PowerShell에서
+```powershell
+.\build_server_web.bat                                   # 화면 빌드
+cd backend
+docker compose build                                     # 서버 이미지 만들기
+docker save byeoljari-new2-app byeoljari-new2-passkey-verifier -o ..\build\images.tar
+cd ..
+tar -czf build\web.tgz -C build web
+scp -i <열쇠.pem> build\images.tar build\web.tgz backend\compose.yaml backend\compose.server.yaml ubuntu@<서버 주소>:byeoljari/
+scp -i <열쇠.pem> -r backend\db-init ubuntu@<서버 주소>:byeoljari/
+ssh -i <열쇠.pem> ubuntu@<서버 주소> "cd byeoljari && docker load -i images.tar && rm -rf web && tar -xzf web.tgz && docker compose -f compose.yaml -f compose.server.yaml up -d --force-recreate app"
+```
+- 서버에서는 `compose.server.yaml`이 80번 포트로 열고, 같은 폴더의 `web`을 화면으로 써요.
+- 마지막의 `--force-recreate app`을 빼면 안 돼요. `web` 폴더를 새로 풀면 서버가 예전 폴더를 붙잡고 있어서 화면이 404가 돼요.
+- 접속: `http://<서버 주소>/m` (휴대폰), `http://<서버 주소>/pc` (관리자 페이지).
+- 설치형 앱은 서버 주소를 넣어 다시 만들어요: `build_android.bat http://<서버 주소>`
+
+**실제 자료를 넣기 전에**
+- 도메인을 연결하고 **HTTPS**를 켜요. HTTP는 비밀번호와 기록이 암호화되지 않아요.
+- 쉬운 비밀번호 계정이 없는지, 관리자 페이지 권한이 꼭 필요한 사람에게만 있는지 확인해요.
+- DB 백업을 정해요 (예: `docker compose exec postgres pg_dump ...`를 정기적으로).
+
+---
+
+## 자주 나는 문제
 
 | 증상 | 원인 · 해결 |
 |---|---|
-| "서버에 연결하지 못했어요" | Git Bash로 빌드했어요 → PowerShell로 다시 빌드. `build\web\main.dart.js` 안에 `Program Files/Git`이 있으면 이 문제예요. |
-| `Configure backend/.env` 오류 | `.env`가 `backend` 폴더에 없거나 값이 비었어요 (3번). |
-| `port is already allocated` / 8093 사용 중 | 다른 프로그램이 8093을 쓰고 있어요. 그 프로그램을 끄거나, `compose.yaml`의 `"8093:8080"` 앞 숫자를 바꿔서 그 포트로 접속해요 (바꾼 건 올리지 않기). |
-| `docker` 명령이 안 돼요 | Docker Desktop이 안 켜져 있어요. |
-| 화면이 하얗거나 404 | `build/web`이 없어요 → 4번 빌드부터. |
+| "서버에 연결하지 못했어요" | Git Bash로 빌드했어요 → PowerShell로 다시 빌드. |
+| `Configure backend/.env` 오류 | `.env`가 `backend` 폴더에 없거나 값이 비었어요. |
+| `port is already allocated` | 다른 프로그램이 그 포트를 쓰고 있어요. 그 프로그램을 끄거나 `compose.yaml`의 포트 앞 숫자를 바꿔요 (바꾼 건 올리지 않기). |
+| 화면이 하얗거나 404 | `build/web`이 없어요 → 화면 빌드부터. |
 | "로그인이 끝났어요" | 서버를 다시 켰거나 12시간이 지났어요 → 다시 로그인. |
-| 비밀번호를 맞게 넣었는데 DB 오류 | `.env`의 `POSTGRES_PASSWORD`를 DB를 만든 뒤에 바꿨어요. DB 비밀번호는 처음 만들 때 정해져요 → 원래 값으로 되돌리거나 `docker compose down -v` 후 다시 켜기 (데이터 지워짐). |
+| 비밀번호가 맞는데 DB 오류 | `.env`의 `POSTGRES_PASSWORD`를 DB를 만든 뒤에 바꿨어요 → 원래 값으로 되돌려요. |
 | 로그 보기 | `docker compose logs app` / `docker compose logs postgres` |
 
----
-
-## 10. 올리면 안 되는 것 (공개 저장소)
+## 올리면 안 되는 것 (공개 저장소)
 
 | 올라가요 ✅ | 올리지 않아요 ❌ |
 |---|---|
-| `lib/`, `web/`, `android/`, `ios/`, `test/` | `backend/.env` (비밀번호·계정) |
-| `backend/` 서버 코드, `compose.yaml`, `db-init/`, `.env.example` | `backend/backup/` (DB 백업) |
-| 빌드 스크립트, `README.md`, `SETUP.md` | `backend/compose.override.yaml` (내 PC 전용 설정) |
-| | `build/` (빌드 결과, 각자 만들기) |
-| | IP 주소, 실제 사람 이름·정보 |
+| `lib/`, `web/`, `android/`, `ios/`, `test/` | `backend/.env` (비밀번호) |
+| `backend/` 서버 코드, `compose*.yaml`, `db-init/`, `.env.example` | `backend/backup/` (DB 백업), `backend/compose.override.yaml` (내 PC 전용) |
+| 빌드 스크립트, `README.md`, `SETUP.md` | `build/`, `*.pem` 열쇠, 서버 주소(IP), 실제 사람 이름 · 정보 |
 
-`.gitignore`로 막혀 있는 것도 있지만, `git add` 전에 `git status`로 한 번 확인해요.
-
----
-
-## 참고
-- 화면 소개와 설치형 앱(아이폰·안드로이드)은 [`README.md`](README.md).
-- 내 PC에서만 다르게 돌리고 싶을 때는 `backend/compose.override.yaml`을 만들면 `docker compose`가 자동으로 같이 읽어요 (저장소에는 안 올라가요).
+`git add` 전에 `git status`로 한 번 확인해요.

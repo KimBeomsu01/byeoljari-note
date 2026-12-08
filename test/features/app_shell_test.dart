@@ -4,7 +4,6 @@ import 'package:byeoljari_note/core/providers.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:byeoljari_note/features/handover/handover_screen.dart';
 import 'package:byeoljari_note/features/pc/pc_admin_pages.dart';
-import 'package:byeoljari_note/features/pc/pc_doctor_page.dart';
 import 'package:byeoljari_note/features/pc/pc_shell.dart';
 import 'package:byeoljari_note/features/quick_temp/quick_temp_controller.dart';
 import 'package:byeoljari_note/features/resident_card/resident_card_screen.dart';
@@ -97,7 +96,7 @@ void main() {
     final c = await pump(tester, pc: false, withLogout: true);
     await tester.tap(find.byTooltip('프로필'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('시연 DB · 가상 자료'), findsOneWidget);
+    expect(find.text('시연 DB · 가상 자료 · 버전 $appVersion'), findsOneWidget);
     expect(find.text('로그아웃'), findsOneWidget);
     expect(find.text('시연 자료 처음 상태로'), findsOneWidget);
     await tester.ensureVisible(find.text('박지은 선생님'));
@@ -126,7 +125,7 @@ void main() {
   });
 
 
-  testWidgets('PC(/pc)는 관리자 페이지만: 별님 관리 · 선생님 관리 · 관리 기록, 의사로 바꾸면 협진 포털', (tester) async {
+  testWidgets('PC(/pc)는 관리자 페이지만: 별님 관리 · 선생님 관리 · 관리 기록 (의료진 협진 포털은 없앴다)', (tester) async {
     final c = await pump(tester, pc: true);
     expect(c.read(currentUserProvider), 'park_soyeon');
     expect(find.byType(PcResidentsPage), findsOneWidget);
@@ -141,11 +140,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PcLogsPage), findsOneWidget);
 
+    // 의사 계정으로 바뀌어도 관리자 페이지 그대로
     c.read(currentUserProvider.notifier).state = 'kang_dahye';
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(PcDoctorPage), findsOneWidget);
-    expect(find.byTooltip('의료진 협진 포털'), findsOneWidget);
-    expect(find.byTooltip('별님 관리'), findsNothing);
+    expect(find.byType(PcLogsPage), findsOneWidget);
+    expect(find.byTooltip('의료진 협진 포털'), findsNothing);
+    expect(find.byTooltip('별님 관리'), findsOneWidget);
   });
 
   test('주소 → 화면 종류: /pc 관리자 페이지, 그 밖 모바일 (의료진 /doctor 는 없앴다)', () {

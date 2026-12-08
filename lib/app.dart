@@ -22,10 +22,13 @@ import 'features/resident_card/resident_card_screen.dart';
 /// 로그아웃 (서버 연결 화면에서 덮어쓴다). 없으면 메뉴에 안 보인다.
 final logoutProvider = Provider<Future<void> Function()?>((ref) => null);
 
+/// 화면에 보여 주는 버전 (프로필). pubspec.yaml 의 version, web/m/js/core.js 의 APP_VERSION 과 같이 올린다.
+const appVersion = '3.00';
+
 class ByeoljariApp extends ConsumerWidget {
   const ByeoljariApp({super.key, this.pc = false, this.fontFamilyForScreenshots});
 
-  /// PC 화면(/pc 오피스 웹 · /doctor 의료진 협진 포털)으로 들어왔는가.
+  /// PC 화면(/pc 오피스 웹)으로 들어왔는가.
   final bool pc;
 
   /// 스크린샷 테스트에서 한글 글꼴을 지정할 때만 쓴다.
@@ -34,7 +37,6 @@ class ByeoljariApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
     title: switch (ref.watch(screenKindProvider)) {
-      'doctor' => '별자리노트 · 의료진 협진 포털',
       'pc' => '별자리노트 · 오피스 웹',
       _ => '별자리노트',
     },
@@ -353,9 +355,8 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
         final repo = ref.watch(repoProvider);
         final me = ref.watch(currentUserProvider);
         final logout = ref.watch(logoutProvider);
-        // 의료진 주소(/doctor)에서는 의사만, 그 밖(모바일 · 오피스 웹)에서는 의사를 뺀 직원으로 바꿀 수 있다.
-        final doctorScreen = ref.watch(screenKindProvider) == 'doctor';
-        final staff = repo.allStaff.where((s) => (s.role == Role.doctor) == doctorScreen).toList();
+        // 의사를 뺀 직원으로 바꿀 수 있다.
+        final staff = repo.allStaff.where((s) => s.role != Role.doctor).toList();
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
@@ -381,7 +382,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                             style: const TextStyle(fontSize: T.heading, fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            repo.memberMode ? (repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB') : (repo.isDev ? '개발 DB' : '시연 DB · 가상 자료'),
+                            '${repo.memberMode ? (repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB') : (repo.isDev ? '개발 DB' : '시연 DB · 가상 자료')} · 버전 $appVersion',
                             style: const TextStyle(fontSize: T.caption, color: Ds.gray500),
                           ),
                         ],

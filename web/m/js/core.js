@@ -2,6 +2,9 @@
 import { esc, icon } from './ui.js';
 import { shortName, ms } from './repo.js';
 
+/// 화면에 보여 주는 버전 (프로필). Flutter lib/app.dart 의 appVersion, pubspec.yaml 의 version 과 같이 올린다.
+export const APP_VERSION = '3.00';
+
 export const app = {
   store: null,
   get repo() { return this.store.repo; },

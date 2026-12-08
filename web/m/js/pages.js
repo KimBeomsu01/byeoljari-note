@@ -1,5 +1,5 @@
 // 시트 · 창 · 화면: 글 상세 · 수정 · 삭제 · 복약 가이드 · 알림 · 프로필 · 기록하기 · 기록 남기기 · 거르기 · 간호쌤 호출 · 사진 기록.
-import { app, mutate, residentCircle, confirmBar, deviationColor, photoUrl, ms, markRead } from './core.js';
+import { app, mutate, residentCircle, confirmBar, deviationColor, photoUrl, ms, markRead, APP_VERSION } from './core.js';
 import { esc, icon, sheet, dialog, customDialog, page, popMenu, toast, haptic, refreshPages, pushLayer } from './ui.js';
 import { fmtC, fmtTemp, diffWords, hhmm, displayName, relTime } from './repo.js';
 import { uploadFile, request } from './store.js';
@@ -318,7 +318,7 @@ export function showProfile() {
   const s = repo.staff(me);
   sheet(`<div style="padding:0 20px 20px">
     <div class="row"><span class="circle" style="width:44px;height:44px;background:var(--g900);color:#fff;font-size:14px;font-weight:700">${esc([...s.name][0] ?? '')}</span>
-      <div style="margin-left:12px"><div style="font-size:18px;font-weight:700">${esc(displayName(s))}</div><div style="font-size:12px;color:var(--g500)">${repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB'}</div></div></div>
+      <div style="margin-left:12px"><div style="font-size:18px;font-weight:700">${esc(displayName(s))}</div><div style="font-size:12px;color:var(--g500)">${repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB'} · 버전 ${APP_VERSION}</div></div></div>
     <button class="btn outline h44 full press" style="margin-top:24px" data-act="logout">${icon('logout_rounded', 18)}<span>로그아웃</span></button>
     <div style="margin-top:16px;text-align:center;font-size:12px;color:var(--g500)">예전 화면(Flutter)은 주소 끝의 /m 을 빼고 열어요.</div></div>`, {
     bind: (sh) => sh.el.addEventListener('click', (e) => { if (e.target.closest('[data-act="logout"]')) sh.close(); }, true),

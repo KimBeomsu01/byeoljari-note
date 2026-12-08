@@ -7,16 +7,17 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 
+import 'guard.dart';
+
 part 'members.dart';
 part 'passkey.dart';
 
-/// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발) · 의료진 계정인지
+/// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발)
 /// · 자료 처음으로 버튼을 막는지 · 모바일 기본 사용자 이름(없으면 자료 그대로).
-typedef Account = ({String database, String dataset, bool doctor, bool noReset, String? userName});
+typedef Account = ({String database, String dataset, bool noReset, String? userName});
 
 /// 계정은 저장소에 두지 않고 backend/.env 의 APP_ACCOUNTS 에서 읽는다 (공개 저장소).
 /// 형식: `아이디:DB이름:demo|dev[:옵션...]` 를 쉼표로. 옵션:
-///   doctor   = 의료진 협진 포털(/doctor)에서만 로그인한다.
 ///   noreset  = 프로필의 "시연 자료 처음 상태로"(개발 DB는 "비우기")를 막는다 (사용해 보기 계정).
 ///   name=이름 = 모바일 기본 사용자 이름을 바꿔 보여 준다 (예: name=1조 → "1조 선생님").
 late final Map<String, Account> accounts;
@@ -32,7 +33,6 @@ Map<String, Account> parseAccounts(String? raw) {
     out[parts[0]] = (
       database: parts[1],
       dataset: parts[2],
-      doctor: options.contains('doctor'),
       noReset: options.contains('noreset'),
       userName: name == null || name.isEmpty ? null : name,
     );
@@ -47,6 +47,45 @@ final random = Random.secure();
 const photoTypes = {'image/jpeg', 'image/png', 'image/webp', 'application/pdf'};
 const maxPhotoBytes = 5 * 1024 * 1024;
 const maxPdfBytes = 20 * 1024 * 1024;
+
+/// 회원 비밀번호 최소 길이 (가입 · 관리자가 다시 정할 때).
+const minPasswordLength = 8;
+
+/// 저장 기록을 몇 개까지 둘지.
+const historyKept = 300;
+
+// ── 시도 횟수 제한 (서버 메모리에만 둔다. 서버를 다시 켜면 풀린다.)
+/// 열쇠 → 실패(또는 신청) 시각들. 창(window) 안의 것만 센다.
+final _attempts = <String, List<DateTime>>{};
+
+/// [key]로 [window] 안에 [max]번 넘게 했으면 true. 넘지 않았으면 false.
+bool tooMany(String key, int max, Duration window) {
+  final now = DateTime.now();
+  final list = _attempts[key];
+  if (list == null) return false;
+  list.removeWhere((t) => now.difference(t) > window);
+  if (list.isEmpty) _attempts.remove(key);
+  return list.length >= max;
+}
+
+void noteAttempt(String key) {
+  if (_attempts.length > 20000) _attempts.clear(); // 메모리 보호
+  (_attempts[key] ??= []).add(DateTime.now());
+}
+
+const loginWindow = Duration(minutes: 10);
+
+/// 로그인 실패가 많으면 잠깐 막는다: 같은 주소에서 같은 아이디 5번, 한 아이디 20번, 한 주소 40번 (10분).
+bool loginBlocked(String ip, String login) =>
+    tooMany('login|$ip|$login', 5, loginWindow) || tooMany('login-id|$login', 20, loginWindow) || tooMany('login-ip|$ip', 40, loginWindow);
+
+void noteLoginFailure(String ip, String login) {
+  noteAttempt('login|$ip|$login');
+  noteAttempt('login-id|$login');
+  noteAttempt('login-ip|$ip');
+}
+
+void clearLoginFailures(String ip, String login) => _attempts.remove('login|$ip|$login');
 
 Future<void> main() async {
   final env = Platform.environment;
@@ -92,6 +131,15 @@ Future<void> prepareDb(Connection db) async {
     )
   ''');
   await db.execute('INSERT INTO byeoljari_new2.snapshot (id) VALUES (1) ON CONFLICT DO NOTHING');
+  // 저장 기록: 누가 · 언제 · 어떤 자료로 저장했는지 (최근 것만 둔다). 잘못 바뀐 자료를 되돌릴 때 쓴다.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS byeoljari_new2.snapshot_history (
+      version integer PRIMARY KEY,
+      saved_by text NOT NULL,
+      saved_at timestamptz NOT NULL DEFAULT now(),
+      state jsonb
+    )
+  ''');
   await createPasskeyTable(db);
   // 별님 프로필 사진 파일. 누가·언제 올렸는지는 앱 상태(snapshot)에 있다.
   await db.execute('''
@@ -242,13 +290,23 @@ Future<void> handle(
     if (path == '/api/login' && req.method == 'POST') {
       final body = await readJson(req);
       final login = body['login'];
+      final ip = req.connectionInfo?.remoteAddress.address ?? '';
+      final who = login is String ? login.toLowerCase() : '';
+      if (loginBlocked(ip, who)) {
+        json(res, 429, {'error': '로그인을 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요.'});
+        return;
+      }
       // 회원 계정 (운영 DB): 가입 승인 · 관리자 페이지 권한을 본다.
       if (login is String && !accounts.containsKey(login)) {
+        // 아이디는 대소문자를 가리지 않는다 (휴대폰이 첫 글자를 대문자로 바꾸기도 한다).
+        final login = await memberIdOf(body['login'] as String) ?? body['login'] as String;
         final denied = await checkMemberLogin(login, body['password'], body['screen'] as String? ?? 'mobile');
         if (denied != null) {
+          if (denied.$1 == 401) noteLoginFailure(ip, who);
           json(res, denied.$1, {'error': denied.$2});
           return;
         }
+        clearLoginFailures(ip, who);
         startSession(req, login, cookie, member: true);
         return;
       }
@@ -256,17 +314,8 @@ Future<void> handle(
           !accounts.containsKey(login) ||
           password.isEmpty ||
           body['password'] != password) {
+        noteLoginFailure(ip, who);
         json(res, 401, {'error': '아이디와 비밀번호를 확인해 주세요.'});
-        return;
-      }
-      // 의료진 계정은 의료진 협진 포털에서만, 의료진 협진 포털은 의료진 계정만
-      final doctorScreen = body['screen'] == 'doctor';
-      if (accounts[login]!.doctor != doctorScreen) {
-        json(res, 403, {
-          'error': doctorScreen
-              ? '의료진 협진 포털은 의료진 계정으로만 로그인할 수 있어요.'
-              : '의료진 계정은 의료진 협진 포털(/doctor)에서만 로그인할 수 있어요.',
-        });
         return;
       }
       startSession(req, login, cookie);
@@ -318,11 +367,54 @@ Future<void> handle(
           ...row.toColumnMap(),
           'login': session.login,
           'dataset': 'dev',
-          'doctor': false,
           'noReset': true,
           'userName': null,
           'member': {'id': me.id, 'name': me.name, 'admin': me.admin, 'classIds': me.classIds},
         });
+        return;
+      }
+      if (path == '/api/state' && req.method == 'PUT') {
+        final body = await readJson(req);
+        final version = body['version'], state = body['state'];
+        if (version is! int) {
+          json(res, 400, {'error': '저장 형식을 확인해 주세요.'});
+          return;
+        }
+        // 지금 자료와 견주어, 이 사람이 해도 되는 변경인지 본다 (backend/guard.dart).
+        final current = (await db.execute('SELECT version,state FROM byeoljari_new2.snapshot WHERE id=1')).single;
+        if (current[0] != version) {
+          json(res, 409, {'error': '다른 창에서 먼저 저장했어요. 최신 기록을 불러오려면 새로고침해 주세요.'});
+          return;
+        }
+        final denied = checkStateChange(current[1], state, me: me.id, admin: me.admin);
+        if (denied != null) {
+          stderr.writeln('save denied: ${me.id}: $denied');
+          json(res, 403, {'error': denied});
+          return;
+        }
+        final updated = await db.execute(
+          Sql.named('''
+          UPDATE byeoljari_new2.snapshot SET version=version+1,state=@state::jsonb
+          WHERE id=1 AND version=@version RETURNING version
+        '''),
+          parameters: {'version': version, 'state': jsonEncode(state)},
+        );
+        if (updated.isEmpty) {
+          json(res, 409, {'error': '다른 창에서 먼저 저장했어요. 최신 기록을 불러오려면 새로고침해 주세요.'});
+          return;
+        }
+        final saved = updated.single[0] as int;
+        await db.execute(
+          Sql.named('''
+          INSERT INTO byeoljari_new2.snapshot_history (version,saved_by,state)
+          SELECT version,@by,state FROM byeoljari_new2.snapshot WHERE id=1 ON CONFLICT DO NOTHING
+        '''),
+          parameters: {'by': me.id},
+        );
+        if (saved % 20 == 0) {
+          await db.execute(Sql.named('DELETE FROM byeoljari_new2.snapshot_history WHERE version < @keep'), parameters: {'keep': saved - historyKept});
+        }
+        json(res, 200, {'version': saved});
         return;
       }
     }
@@ -335,7 +427,6 @@ Future<void> handle(
         ...row.toColumnMap(),
         'login': session.login,
         'dataset': account.dataset,
-        'doctor': account.doctor,
         'noReset': account.noReset,
         'userName': account.userName,
       });

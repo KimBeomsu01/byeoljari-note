@@ -1,5 +1,5 @@
 // PC 웹 틀 (Claude Design PC 01~04 공통): 왼쪽 레일 80 + 위쪽 머리 64 + 가운데 내용 (최대 1720).
-// /pc = 관리자 페이지: 별님 관리 · 선생님 관리(가입 승인) · 관리 기록. /doctor = 의료진 협진 포털(의사).
+// /pc = 관리자 페이지: 별님 관리 · 선생님 관리(가입 승인) · 관리 기록.
 // (예전 현황판 · 일정 · 의료 호출함 화면은 /pc 에서 쓰지 않는다.)
 import 'dart:async';
 
@@ -8,14 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app.dart';
 import '../../core/ds.dart';
-import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import 'pc_admin_pages.dart';
-import 'pc_doctor_page.dart';
 
 /// [calls]: 예전 의료 호출함 자리 (이제 /pc 에 없다, 별님 관리로 간다).
-enum PcPage { residents, teachers, medGuide, logs, doctor, calls }
+enum PcPage { residents, teachers, medGuide, logs, calls }
 
 /// 지금 PC 화면.
 final pcPageProvider = NotifierProvider<PcPageNotifier, PcPage>(PcPageNotifier.new);
@@ -44,29 +42,24 @@ class PcShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final page = ref.watch(pcPageProvider);
-    final repo = ref.watch(repoProvider);
-    final me = ref.watch(currentUserProvider);
-    // 의료진 주소(/doctor)이거나 의사 계정이면 협진 포털만
-    final isDoctor = ref.watch(screenKindProvider) == 'doctor' || repo.staff(me).role == Role.doctor;
-    // 의사 계정은 협진 포털, 그 밖에는 의사 포털 대신 의료 호출함
-    final shown = isDoctor ? PcPage.doctor : (page == PcPage.doctor || page == PcPage.calls ? PcPage.residents : page);
+    // 예전 의료 호출함 자리는 별님 관리로
+    final shown = page == PcPage.calls ? PcPage.residents : page;
 
     final body = switch (shown) {
       PcPage.residents || PcPage.calls => const PcResidentsPage(),
       PcPage.teachers => const PcTeachersPage(),
       PcPage.medGuide => const PcMedGuidePage(),
       PcPage.logs => const PcLogsPage(),
-      PcPage.doctor => const PcDoctorPage(),
     };
 
     return Scaffold(
       backgroundColor: Ds.gray100,
       body: LayoutBuilder(builder: (context, size) {
         final content = Row(children: [
-          _Rail(page: shown, isDoctor: isDoctor),
+          _Rail(page: shown),
           Expanded(
             child: Column(children: [
-              _Header(isDoctor: isDoctor),
+              const _Header(),
               Expanded(child: body),
             ]),
           ),
@@ -82,17 +75,12 @@ class PcShell extends ConsumerWidget {
 }
 
 class _Rail extends ConsumerWidget {
-  const _Rail({required this.page, required this.isDoctor});
+  const _Rail({required this.page});
   final PcPage page;
-  final bool isDoctor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final repo = ref.watch(repoProvider);
-    final me = ref.watch(currentUserProvider);
-    // 알림 수: 의사 = 별님 채팅방 안 읽은 글 + 새 호출, 간호사 = 새 호출 + 의료진 채팅 안 읽은 글
-    final openCalls = isDoctor ? repo.doctorUnread(me) : 0;
-    Widget nav(PcPage p, IconData icon, String title, {int badge = 0}) {
+    Widget nav(PcPage p, IconData icon, String title) {
       final on = page == p;
       return Tooltip(
         message: title,
@@ -111,22 +99,7 @@ class _Rail extends ConsumerWidget {
                       BoxShadow(color: Color(0x4D3182F6), blurRadius: 12, offset: Offset(0, 4)),
                     ])
                   : null,
-              child: Stack(alignment: Alignment.center, children: [
-                Icon(icon, size: 22, color: on ? Colors.white : Ds.gray600),
-                if (badge > 0)
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: Container(
-                      constraints: const BoxConstraints(minWidth: 16),
-                      height: 16,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: Ds.red500, borderRadius: BorderRadius.circular(8)),
-                      child: Text('$badge', style: const TextStyle(fontSize: 10, height: 1, fontWeight: FontWeight.w700, color: Colors.white)),
-                    ),
-                  ),
-              ]),
+              child: Icon(icon, size: 22, color: on ? Colors.white : Ds.gray600),
             ),
           ),
         ),
@@ -149,17 +122,13 @@ class _Rail extends ConsumerWidget {
           child: const Icon(Icons.auto_awesome_rounded, color: Ds.blue500, size: 22),
         ),
         const SizedBox(height: 24),
-        if (isDoctor)
-          nav(PcPage.doctor, Icons.medical_services_rounded, '의료진 협진 포털', badge: openCalls)
-        else ...[
-          nav(PcPage.residents, Icons.groups_2_rounded, '별님 관리'),
-          const SizedBox(height: 8),
-          nav(PcPage.teachers, Icons.how_to_reg_rounded, '선생님 관리 · 가입 승인'),
-          const SizedBox(height: 8),
-          nav(PcPage.medGuide, Icons.medication_rounded, '복약 가이드'),
-          const SizedBox(height: 8),
-          nav(PcPage.logs, Icons.history_rounded, '관리 기록'),
-        ],
+        nav(PcPage.residents, Icons.groups_2_rounded, '별님 관리'),
+        const SizedBox(height: 8),
+        nav(PcPage.teachers, Icons.how_to_reg_rounded, '선생님 관리 · 가입 승인'),
+        const SizedBox(height: 8),
+        nav(PcPage.medGuide, Icons.medication_rounded, '복약 가이드'),
+        const SizedBox(height: 8),
+        nav(PcPage.logs, Icons.history_rounded, '관리 기록'),
         const Spacer(),
         Tooltip(
           message: '내 정보 · 로그아웃',
@@ -201,8 +170,7 @@ class _Rail extends ConsumerWidget {
 }
 
 class _Header extends ConsumerStatefulWidget {
-  const _Header({required this.isDoctor});
-  final bool isDoctor;
+  const _Header();
 
   @override
   ConsumerState<_Header> createState() => _HeaderState();
@@ -248,12 +216,12 @@ class _HeaderState extends ConsumerState<_Header> {
         const SizedBox(width: 4),
         sep,
         const SizedBox(width: 4),
-        Text(widget.isDoctor ? '의료진 전용 협진 포털' : '관리자 페이지',
-            style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w500, color: Ds.gray700)),
+        const Text('관리자 페이지',
+            style: TextStyle(fontSize: T.body, fontWeight: FontWeight.w500, color: Ds.gray700)),
         const SizedBox(width: 4),
         sep,
         const SizedBox(width: 4),
-        Text(widget.isDoctor ? '실시간 임상 관리' : '별님 · 선생님 관리', style: const TextStyle(fontSize: T.body, fontWeight: FontWeight.w600, color: Ds.blue500)),
+        const Text('별님 · 선생님 관리', style: TextStyle(fontSize: T.body, fontWeight: FontWeight.w600, color: Ds.blue500)),
         const SizedBox(width: 16),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

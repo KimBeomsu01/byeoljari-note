@@ -55,8 +55,8 @@ class _SignupPageState extends State<SignupPage> {
       problem = '이름을 적어 주세요';
     } else if (!RegExp(r'^[A-Za-z0-9_.-]{3,20}$').hasMatch(id)) {
       problem = '아이디는 영문 · 숫자 3~20자로 적어 주세요';
-    } else if (_pw.text.length < 4) {
-      problem = '비밀번호는 4자 이상으로 적어 주세요';
+    } else if (_pw.text.length < 8) {
+      problem = '비밀번호는 8자 이상으로 적어 주세요';
     } else if (_pw.text != _pw2.text) {
       problem = '비밀번호 확인이 달라요';
     }
@@ -113,7 +113,7 @@ class _SignupPageState extends State<SignupPage> {
                         TextField(key: const Key('su-id'), controller: _id, decoration: field('아이디 (영문 · 숫자)', Icons.person_outline_rounded)),
                         const SizedBox(height: 10),
                         TextField(
-                            key: const Key('su-pw'), controller: _pw, obscureText: true, decoration: field('비밀번호 (4자 이상)', Icons.lock_outline_rounded)),
+                            key: const Key('su-pw'), controller: _pw, obscureText: true, decoration: field('비밀번호 (8자 이상)', Icons.lock_outline_rounded)),
                         const SizedBox(height: 10),
                         TextField(
                             key: const Key('su-pw2'), controller: _pw2, obscureText: true, decoration: field('비밀번호 확인', Icons.lock_outline_rounded)),

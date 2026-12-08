@@ -122,6 +122,17 @@ Map<String, Object?> memberJson(Member m) => {
       'createdAt': m.createdAt.toIso8601String(),
     };
 
+/// 적은 아이디(앞뒤 빈칸 · 대소문자 무시)에 맞는 실제 아이디. 없으면 null.
+Future<String?> memberIdOf(String typed) async {
+  final db = mainDb;
+  if (db == null) return null;
+  final rows = await db.execute(
+    Sql.named('SELECT id FROM byeoljari_new2.app_user WHERE lower(id)=lower(@id) ORDER BY (id=@id) DESC LIMIT 1'),
+    parameters: {'id': typed.trim()},
+  );
+  return rows.isEmpty ? null : rows.single[0] as String;
+}
+
 /// 회원 로그인. 성공하면 null, 아니면 [상태코드, 안내].
 Future<(int, String)?> checkMemberLogin(String id, Object? password, String screen) async {
   final db = mainDb;
@@ -136,7 +147,6 @@ Future<(int, String)?> checkMemberLogin(String id, Object? password, String scre
   if (!_sameBytes(hash, row['hash'] as String)) return (401, '아이디와 비밀번호를 확인해 주세요.');
   if (row['status'] == 'pending') return (403, '가입 승인을 기다리고 있어요. 관리자가 승인하면 로그인할 수 있어요.');
   if (row['status'] == 'rejected') return (403, '가입이 승인되지 않았어요. 관리자에게 물어봐 주세요.');
-  if (screen == 'doctor') return (403, '의료진 협진 포털은 의료진 계정으로만 로그인할 수 있어요.');
   if (screen == 'pc' && row['admin'] != true) return (403, '관리자 페이지 권한이 없는 계정이에요. 관리자에게 권한을 받아 주세요.');
   return null;
 }
@@ -147,6 +157,17 @@ Future<void> handleSignup(HttpRequest req) async {
   final res = req.response;
   if (db == null) {
     json(res, 404, {'error': '가입을 받지 않는 서버예요.'});
+    return;
+  }
+  // 도배 막기: 한 주소에서 1시간에 5번까지, 기다리는 신청은 모두 100개까지.
+  final ip = req.connectionInfo?.remoteAddress.address ?? '';
+  if (tooMany('signup|$ip', 5, const Duration(hours: 1))) {
+    json(res, 429, {'error': '가입 신청을 너무 많이 보냈어요. 1시간 뒤에 다시 해 주세요.'});
+    return;
+  }
+  final pending = await db.execute("SELECT count(*) FROM byeoljari_new2.app_user WHERE status='pending'");
+  if ((pending.single[0] as int) >= 100) {
+    json(res, 429, {'error': '승인을 기다리는 신청이 너무 많아요. 관리자에게 알려 주세요.'});
     return;
   }
   final body = await readJson(req);
@@ -162,14 +183,15 @@ Future<void> handleSignup(HttpRequest req) async {
     json(res, 400, {'error': '이름을 적어 주세요 (20자까지).'});
     return;
   }
-  if (password.length < 4 || password.length > 64) {
-    json(res, 400, {'error': '비밀번호는 4자 이상으로 적어 주세요.'});
+  if (password.length < minPasswordLength || password.length > 64) {
+    json(res, 400, {'error': '비밀번호는 $minPasswordLength자 이상으로 적어 주세요.'});
     return;
   }
   if (accounts.containsKey(id)) {
     json(res, 409, {'error': '이미 쓰고 있는 아이디예요.'});
     return;
   }
+  noteAttempt('signup|$ip');
   final (salt, hash) = hashPassword(password);
   final added = await db.execute(
     Sql.named('''
@@ -231,6 +253,25 @@ Future<void> handleUsers(HttpRequest req, String me) async {
   if (target == null) {
     json(res, 404, {'error': '그런 계정이 없어요.'});
     return;
+  }
+  // 비밀번호 다시 정하기 (잊어버렸을 때 관리자가). 첫 관리자(admin)는 .env 의 값으로만 정한다.
+  final newPassword = body['password'];
+  if (newPassword != null) {
+    if (newPassword is! String || newPassword.length < minPasswordLength || newPassword.length > 64) {
+      json(res, 400, {'error': '비밀번호는 $minPasswordLength자 이상으로 적어 주세요.'});
+      return;
+    }
+    if (target.id == 'admin') {
+      json(res, 400, {'error': '첫 관리자 비밀번호는 서버 설정(.env)에서 바꿔요.'});
+      return;
+    }
+    final (salt, hash) = hashPassword(newPassword);
+    await db.execute(
+      Sql.named('UPDATE byeoljari_new2.app_user SET salt=@salt, hash=@hash WHERE id=@id'),
+      parameters: {'id': target.id, 'salt': salt, 'hash': hash},
+    );
+    // 그 계정으로 로그인해 있던 기기는 모두 끊는다
+    sessions.removeWhere((_, s) => s.member && s.login == target.id);
   }
   final status = body['status'];
   final adminFlag = body['admin'];
