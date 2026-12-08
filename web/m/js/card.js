@@ -138,6 +138,7 @@ export function renderCard() {
     tlEl.innerHTML = '';
   } else {
     profileEl.innerHTML = profileCard(sel);
+    fitSparkHead();
     renderBody();
   }
   renderActionbar();
@@ -265,8 +266,8 @@ function sparkline(rid, now) {
   };
   const diffColor = diff >= 5 ? 'var(--red)' : diff <= -5 ? 'var(--blue)' : 'var(--g900)';
   return `<div class="spark-head">
-      <div class="grow row" style="align-items:baseline;overflow:hidden"><span class="l">평소 체온</span><span class="v num">${fmtTemp(base.value)}°</span>
-      ${latest ? `<span class="pill num" style="background:${tone[0]};color:${tone[1]}">${when(ms(latest.measuredAt))} ${fmtTemp(latest.value)}°<small> (${fmtDiff(diff)}°)</small></span>` : ''}</div>
+      <div class="grow fitbox"><span class="fit"><span class="l">평소 체온</span><span class="v num">${fmtTemp(base.value)}°</span>
+      ${latest ? `<span class="pill num" style="background:${tone[0]};color:${tone[1]}">${when(ms(latest.measuredAt))} ${fmtTemp(latest.value)}°<small> (${fmtDiff(diff)}°)</small></span>` : ''}</span></div>
       <span class="note">${esc(base.note)}</span></div>
     <div class="spark">${points.length ? sparkSvg(points, base, from, now) : `<div style="height:64px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--g500)">최근 ${SPARK_DAYS}일 동안 잰 체온이 없어요</div>`}</div>
     ${points.length ? `<div class="spark-foot"><span>${SPARK_DAYS}일 전</span><span class="num" style="color:var(--g600);font-weight:500">기저치 ${fmtTemp(base.value)}°</span>${latest ? `<span class="num" style="font-weight:700;color:${diffColor}">현재 ${fmtTemp(latest.value)}°</span>` : ''}</div>` : ''}`;
@@ -428,3 +429,13 @@ Object.assign(app.acts, {
   'rc-filter': () => showFilterSheet(st.kind, st.period, (k, p) => { st.kind = k; st.period = p; renderBody(); renderActionbar(); }),
   'rc-photos': (el) => openPhotoViewer(el.dataset.id),
 });
+
+// 평소 체온 줄이 좁으면 줄바꿈 대신 줄여서 한 줄에 맞춘다 (Flutter FittedBox.scaleDown 과 같다).
+function fitSparkHead() {
+  const box = document.querySelector('.spark-head .fitbox'), inner = box?.querySelector('.fit');
+  if (!inner) return;
+  inner.style.transform = '';
+  const k = box.clientWidth / inner.scrollWidth;
+  if (k < 1) inner.style.transform = `scale(${k})`;
+}
+window.addEventListener('resize', fitSparkHead);
