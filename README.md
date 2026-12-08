@@ -21,9 +21,16 @@
 
 | | 이 PC | 같은 네트워크 |
 |---|---|---|
-| 모바일 | http://localhost:8093/ | http://(이 PC IP):8093/ |
+| 모바일 (Flutter 웹) | http://localhost:8093/ | http://(이 PC IP):8093/ |
+| 모바일 (일반 웹, 아이폰 사파리용) | http://localhost:8093/m | http://(이 PC IP):8093/m |
 | PC 화면 (오피스 웹) | http://localhost:8093/pc | http://(이 PC IP):8093/pc |
 | 의료진 협진 포털 | http://localhost:8093/doctor | http://(이 PC IP):8093/doctor |
+
+### 모바일 일반 웹 (`/m`)
+Flutter 모바일 화면(인수인계 · 체온 측정 · 별님카드 · 복약 가이드 · 알림)을 일반 웹(HTML · CSS · 자바스크립트)으로 똑같이 만든 것이에요. 화면을 브라우저가 직접 그리고 스크롤해서 아이폰 사파리에서도 부드러워요.
+- 코드: `web/m/` (빌드 없음). `flutter build web`을 하면 `build/web/m`으로 같이 복사돼요.
+- 같은 서버 · 같은 계정 · 같은 자료(`/api/state`)를 써요. 자료 계산(평소 체온 기준선 · 확인해 주세요 대상 · 인수인계 목록)은 `web/m/js/repo.js`가 Flutter `lib/core/repository.dart` · `baseline.dart`와 똑같이 해요. **한쪽을 고치면 다른 쪽도 같이 고쳐야 해요.**
+- 아이콘은 Material Icons(Apache-2.0)에서 쓰는 것만 SVG로 뽑아 `web/m/js/icons.js`에 넣었어요.
 
 ### 실제로 쓰는 계정 (회원가입)
 - 선생님: 앱 로그인 화면 → **처음이세요? 회원가입** (이름 · 아이디 · 비밀번호 · 담당 반은 안 골라도 됨) → 관리자가 승인하면 로그인.

@@ -141,11 +141,14 @@ Future<void> serveWeb(HttpRequest req) async {
     req.response.statusCode = 404;
     return;
   }
+  // /m: 휴대폰용 일반 웹(HTML) 화면 (web/m). 그 밖의 주소는 Flutter 웹.
   final file = File(
     '/web/' +
         (const {'/', '/pc', '/pc/', '/login', '/login/'}.contains(path)
             ? 'index.html'
-            : segments.join('/')),
+            : const {'/m', '/m/'}.contains(path)
+                ? 'm/index.html'
+                : segments.join('/')),
   );
   if (!await file.exists()) {
     req.response.statusCode = 404;
@@ -155,7 +158,8 @@ Future<void> serveWeb(HttpRequest req) async {
   final ext = file.path.split('.').last;
   res.headers.contentType = switch (ext) {
     'html' => ContentType.html,
-    'js' || 'mjs' => ContentType('application', 'javascript'),
+    'css' => ContentType('text', 'css', charset: 'utf-8'),
+    'js' || 'mjs' => ContentType('application', 'javascript', charset: 'utf-8'),
     'wasm' => ContentType('application', 'wasm'),
     'json' => ContentType.json,
     'png' => ContentType('image', 'png'),
@@ -181,7 +185,7 @@ Future<void> serveWeb(HttpRequest req) async {
   }
 
   // 글자 파일(js · wasm · html · json · 글꼴)은 gzip으로 줄여 보낸다 (3~4배 작아진다). 줄인 결과는 기억해 둔다.
-  final compressible = const {'html', 'js', 'mjs', 'wasm', 'json', 'otf', 'ttf', 'svg'}.contains(ext);
+  final compressible = const {'html', 'css', 'js', 'mjs', 'wasm', 'json', 'otf', 'ttf', 'svg'}.contains(ext);
   final gzipOk = (req.headers.value('accept-encoding') ?? '').contains('gzip');
   if (compressible && gzipOk) {
     final key = '${file.path}|$etag';
