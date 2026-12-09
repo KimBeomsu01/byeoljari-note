@@ -339,11 +339,11 @@ export function showPasswordChange() {
       ${field('current', '지금 비밀번호', 'current-password')}
       ${field('next', '새 비밀번호 (8자 이상)', 'new-password')}
       ${field('next2', '새 비밀번호 한 번 더', 'new-password')}
-      <div class="err" role="alert" style="min-height:20px;margin-top:8px;color:var(--red);font-size:var(--f13);font-weight:600"></div>
+      <div class="pwerr" role="alert" style="min-height:20px;margin-top:8px;color:var(--red);font-size:var(--f13);font-weight:600"></div>
       <div class="row" style="margin-top:8px;gap:10px"><button type="button" class="btn gray h52 press" style="flex:1" data-x>취소</button><button type="submit" class="btn violet h52 press" style="flex:2">바꾸기</button></div>
     </form>`,
   (el, close) => {
-    const form = el.querySelector('form'), err = el.querySelector('.err'), submit = form.querySelector('[type=submit]');
+    const form = el.querySelector('form'), err = el.querySelector('.pwerr'), submit = form.querySelector('[type=submit]');
     el.querySelector('[data-x]').addEventListener('click', () => close(false));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
