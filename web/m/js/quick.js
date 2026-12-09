@@ -165,6 +165,11 @@ function dialSize() {
   return Math.max(176, Math.min(240, avail));
 }
 
+/// 체온 링(띠)이 새 값으로 갈 때의 움직임. −/+ · 빠른 선택처럼 값이 한 번에 바뀔 때만 쓴다.
+const ARC_MOTION = 'stroke-dasharray 300ms cubic-bezier(0.4,0,0.2,1), stroke 300ms';
+/// 지금 링을 손으로 돌리는 중.
+let dialTurning = false;
+
 function render() {
   const v = view();
   const repo = app.repo;
@@ -191,7 +196,7 @@ function render() {
     <div class="qt-dialwrap">
       <div style="position:relative;width:${size + 8}px;height:${size}px">
         <div class="qt-dial" style="position:absolute;left:4px;top:0;width:${size}px;height:${size}px" role="slider" aria-label="체온 다이얼. 링을 돌려 조절" tabindex="0">
-          <svg class="ring" viewBox="0 0 240 240" width="${size}" height="${size}"><circle cx="120" cy="120" r="102" fill="none" stroke="#F2F4F6" stroke-width="12"/><circle class="arc" cx="120" cy="120" r="102" fill="none" stroke-width="12" stroke-linecap="round" transform="rotate(-90 120 120)" style="transition:stroke-dasharray 300ms cubic-bezier(0.4,0,0.2,1),stroke 300ms"/></svg>
+          <svg class="ring" viewBox="0 0 240 240" width="${size}" height="${size}"><circle cx="120" cy="120" r="102" fill="none" stroke="#F2F4F6" stroke-width="12"/><circle class="arc" cx="120" cy="120" r="102" fill="none" stroke-width="12" stroke-linecap="round" transform="rotate(-90 120 120)"/></svg>
           <div class="qt-rec" style="width:${rec}px;height:${rec}px">
             <svg class="press" viewBox="0 0 148 148" width="${rec + 2}" height="${rec + 2}"><circle class="pr" cx="74" cy="74" r="70" fill="none" stroke="#3182F6" stroke-width="4" transform="rotate(-90 74 74)" stroke-dasharray="0 440"/></svg>
             ${icon(noPermission ? 'lock_outline' : 'touch_app_outlined', 28)}
@@ -256,9 +261,17 @@ function updateValue() {
   const frac = Math.max(0, Math.min(1, (st.value - 340) / 70));
   const C = 2 * Math.PI * 102;
   const arc = inner.querySelector('.arc');
+  // 화면을 새로 그린 직후(기록 저장 뒤 등)에는 움직임 없이 바로 그 값으로 둔다.
+  // 처음부터 transition 을 걸어 두면 "꽉 찬 링 → 지금 값"으로 한 번 차오르는 것처럼 보인다.
+  // 링을 손으로 돌리는 동안에도 움직임 없이 손을 바로 따라간다 (켜 두면 늦게 따라오다 확 움직인다).
+  const fresh = !arc.hasAttribute('stroke-dasharray');
+  if (!fresh) arc.style.transition = dialTurning ? 'none' : ARC_MOTION;
   arc.style.stroke = tone.arc;
-  arc.setAttribute('stroke-dasharray', `${(C * frac).toFixed(1)} ${C.toFixed(1)}`);
-  if (frac <= 0) arc.setAttribute('stroke-dasharray', `0 ${C}`);
+  arc.setAttribute('stroke-dasharray', frac <= 0 ? `0 ${C}` : `${(C * frac).toFixed(1)} ${C.toFixed(1)}`);
+  if (fresh) {
+    arc.getBoundingClientRect(); // 지금 값을 먼저 그리게 한 뒤에 움직임을 켠다
+    arc.style.transition = ARC_MOTION;
+  }
   inner.querySelector('.qt-dial').setAttribute('aria-valuetext', `${fmtTemp(st.value)}도`);
   inner.querySelectorAll('.preset').forEach((p) => p.classList.toggle('on', +p.dataset.v === st.value));
 }
@@ -345,6 +358,7 @@ function bindGestures(inner, size) {
     if (!rotating) {
       if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) return;
       rotating = true;
+      dialTurning = true;
       stopPress();
     }
     const [cx, cy] = center();
@@ -358,7 +372,7 @@ function bindGestures(inner, size) {
     const steps = Math.trunc(acc / 9);
     if (steps) { acc -= steps * 9; setValue(st.value + steps); haptic(3); }
   });
-  const dup = (e) => { if (e.pointerId !== dpid) return; dpid = null; down = null; stopPress(); gestureEnd(); };
+  const dup = (e) => { if (e.pointerId !== dpid) return; dpid = null; down = null; dialTurning = false; stopPress(); gestureEnd(); };
   dial.addEventListener('pointerup', dup);
   dial.addEventListener('pointercancel', dup);
   dial.addEventListener('keydown', (e) => {

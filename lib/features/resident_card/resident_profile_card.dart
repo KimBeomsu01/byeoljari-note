@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/ds.dart';
+import '../../core/font_scale.dart';
 import '../../core/judgment.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
@@ -52,7 +53,8 @@ class ResidentProfileCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.only(bottom: 16),
           decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Ds.gray100))),
-          child: Row(children: [
+          // 사진 · 이름 · 나이 · 기록 수가 한 줄이라 자리가 없다: 글자를 키우지 않는다.
+          child: FontCap(maxStep: 0, child: Row(children: [
             _ProfilePhoto(resident: r, photo: repo.profilePhotoOf(r.id), onTap: onOpenPhotos),
             const SizedBox(width: 14),
             Expanded(
@@ -99,7 +101,7 @@ class ResidentProfileCard extends StatelessWidget {
                     style: const TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500, fontFeatures: tabular)),
               ],
             ]),
-          ]),
+          ])),
         ),
         const SizedBox(height: 20),
         VitalSparkline(repo: repo, residentId: r.id, now: now),
@@ -224,7 +226,8 @@ class VitalSparkline extends StatelessWidget {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+      // 한 줄에 여러 글자가 들어가는 줄이라 글자를 키우지 않는다 (지금도 좁은 폰에서는 FittedBox 가 줄여 맞춘다).
+      FontCap(maxStep: 0, child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
         Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -262,7 +265,7 @@ class VitalSparkline extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(sourceLabel, style: const TextStyle(fontSize: T.micro, height: 1.5, color: Ds.gray500)),
-      ]),
+      ])),
       const SizedBox(height: 14),
       SizedBox(height: 64, child: chart),
       const SizedBox(height: 8),

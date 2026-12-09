@@ -1,7 +1,8 @@
 # 인터넷 서버(AWS 등)에서 쓰는 설정. compose.yaml 과 같이 읽는다:
 #   docker compose -f compose.yaml -f compose.server.yaml up -d
-# - 80번 포트로 연다 (주소 뒤에 :8093 을 붙이지 않아도 된다).
-# - 서버에서는 이미지를 만들지 않는다. 내 PC에서 만든 이미지를 받아 쓴다 (SETUP.md).
+# - HTTPS 문지기(Caddy)가 80 · 443 포트를 받고, 앱 서버는 밖으로 직접 열지 않는다.
+#   서버의 .env 에 SITE_DOMAIN=<도메인>, PASSKEY_ORIGIN=https://<도메인> 을 적는다.
+# - 서버에서는 앱 이미지를 만들지 않는다. 내 PC에서 만든 이미지를 받아 쓴다 (SETUP.md).
 # - 서버가 꺼졌다 켜져도 자동으로 다시 뜬다.
 services:
   postgres:
@@ -10,11 +11,32 @@ services:
     image: byeoljari-new2-app:latest
     pull_policy: never
     restart: unless-stopped
-    ports: !override
-      - "80:8080"
+    environment:
+      TRUST_PROXY: "1"
+    ports: !reset []
     volumes: !override
       - ./web:/web:ro
+    networks: [database, passkeys, web]
   passkey-verifier:
     image: byeoljari-new2-passkey-verifier:latest
     pull_policy: never
     restart: unless-stopped
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?서버의 .env 에 SITE_DOMAIN 을 적는다}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+    networks: [web]
+networks:
+  web:
+volumes:
+  caddy_data:
+  caddy_config:

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ds.dart';
 import '../../core/models.dart';
+import '../../core/password_dialog.dart';
 import '../../core/photo.dart';
 import '../../core/providers.dart';
 import '../../core/repository.dart';
@@ -666,6 +667,24 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
               if (picked == null) return;
               repo.ensureMember(id, u['name'] as String);
               repo.setStaffClasses(id, picked, by: me);
+            },
+          ),
+          const SizedBox(width: 8),
+          McGrayButton(
+            key: ValueKey('password-$id'),
+            label: '비밀번호',
+            icon: Icons.lock_reset_rounded,
+            onTap: () async {
+              final ok = await showPasswordDialog(
+                context,
+                title: '${u['name']} 선생님 비밀번호 다시 정하기',
+                note: '잊어버렸을 때 새 비밀번호를 정해 알려 주세요. 그 선생님은 모든 기기에서 다시 로그인해야 해요.',
+                askCurrent: false,
+                submit: (_, next) => ref.read(memberApiProvider)!.setPassword(id, next),
+              );
+              if (!ok || !mounted) return;
+              repo.logNote(me, '${u['name']} 선생님 비밀번호 다시 정함');
+              showDsToast(context, '${u['name']} 선생님 비밀번호를 다시 정했어요');
             },
           ),
           const SizedBox(width: 12),

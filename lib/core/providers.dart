@@ -24,13 +24,19 @@ final clockProvider = Provider<DateTime Function()>((ref) => ref.read(repoProvid
 
 /// 회원 관리 (관리자 페이지): 가입 신청 목록 · 승인 · 거절 · 관리자 페이지 권한. 서버 연결 앱에서만 채운다.
 class MemberApi {
-  const MemberApi({required this.list, required this.update});
+  const MemberApi({required this.list, required this.update, required this.setPassword, required this.changeMyPassword});
 
   /// 모든 회원: {id, name, status(pending · approved · rejected), admin, classIds, createdAt}.
   final Future<List<Map<String, dynamic>>> Function() list;
 
   /// 상태 · 관리자 권한 바꾸기. 바뀐 회원을 돌려준다.
   final Future<Map<String, dynamic>> Function(String id, {String? status, bool? admin}) update;
+
+  /// 관리자가 선생님 비밀번호를 다시 정한다 (잊어버렸을 때). 안 되면 안내 글, 되면 null.
+  final Future<String?> Function(String id, String password) setPassword;
+
+  /// 내 비밀번호 바꾸기 (지금 비밀번호를 알아야 한다). 안 되면 안내 글, 되면 null.
+  final Future<String?> Function(String current, String next) changeMyPassword;
 }
 
 final memberApiProvider = Provider<MemberApi?>((ref) => null);

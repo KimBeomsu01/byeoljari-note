@@ -16,7 +16,7 @@
 
 | 무엇 | 어디서 | 저장소에 있나 |
 |---|---|---|
-| 코드 | GitHub 저장소 (`aws_3.00` 브랜치) | ✅ 있어요 |
+| 코드 | GitHub 저장소 (`bnote_1.00` 브랜치) | ✅ 있어요 |
 | **`.env` 파일** | **팀장에게 비공개로** | ❌ 없어요. 공개 저장소라 일부러 뺐어요 |
 
 `.env`에는 DB 비밀번호와 관리자 비밀번호가 들어 있어요. **절대 GitHub에 올리거나 공개된 곳에 붙이지 마세요.**
@@ -38,7 +38,7 @@
 ```powershell
 git clone https://github.com/KimBeomsu01/byeoljari-note.git
 cd byeoljari-note
-git checkout aws_3.00
+git checkout bnote_1.00
 ```
 
 ## 3. `.env` 넣기
@@ -123,9 +123,10 @@ docker compose up -d         # 다시 켜기
 아래에서 `<서버 주소>`는 서버의 IP나 도메인, `<열쇠.pem>`은 서버에 들어가는 열쇠 파일이에요. **둘 다 저장소에 적거나 올리지 않아요.**
 
 **서버 준비 (처음 한 번)**
-1. 서버를 만들어요: Ubuntu, 방화벽(보안 그룹)에서 80(HTTP) · 443(HTTPS)은 모두에게, 22(SSH)는 내 IP에만 열어요.
-2. Docker를 설치해요: `curl -fsSL https://get.docker.com | sudo sh` → `sudo usermod -aG docker ubuntu`
-3. 서버에 `~/byeoljari` 폴더를 만들고 그 안에 `.env`를 둬요 (`POSTGRES_PASSWORD`, `APP_ADMIN_PASSWORD`, `PASSKEY_ORIGIN=http://<서버 주소>`). 내 PC의 `.env`와 다른, 길고 어려운 비밀번호를 써요.
+1. 도메인을 사서 DNS의 A 레코드(`@`, `www`)를 서버 주소로 연결해요. 서버 주소가 바뀌지 않게 고정 IP(AWS는 탄력적 IP)를 써요.
+2. 서버를 만들어요: Ubuntu, 방화벽(보안 그룹)에서 80(HTTP) · 443(HTTPS)은 모두에게, 22(SSH)는 내 IP에만 열어요.
+3. Docker를 설치해요: `curl -fsSL https://get.docker.com | sudo sh` → `sudo usermod -aG docker ubuntu`
+4. 서버에 `~/byeoljari` 폴더를 만들고 그 안에 `.env`를 둬요 (`POSTGRES_PASSWORD`, `APP_ADMIN_PASSWORD`, `SITE_DOMAIN=<도메인>`, `PASSKEY_ORIGIN=https://<도메인>`). 내 PC의 `.env`와 다른, 길고 어려운 비밀번호를 써요.
 
 **올리기 (고칠 때마다)** — 내 PC의 PowerShell에서
 ```powershell
@@ -139,15 +140,34 @@ scp -i <열쇠.pem> build\images.tar build\web.tgz backend\compose.yaml backend\
 scp -i <열쇠.pem> -r backend\db-init ubuntu@<서버 주소>:byeoljari/
 ssh -i <열쇠.pem> ubuntu@<서버 주소> "cd byeoljari && docker load -i images.tar && rm -rf web && tar -xzf web.tgz && docker compose -f compose.yaml -f compose.server.yaml up -d --force-recreate app"
 ```
-- 서버에서는 `compose.server.yaml`이 80번 포트로 열고, 같은 폴더의 `web`을 화면으로 써요.
+- 서버에서는 `compose.server.yaml`이 HTTPS 문지기(Caddy)를 앞에 둬요. 인증서(Let's Encrypt)는 문지기가 스스로 받고 갱신해요. 화면은 같은 폴더의 `web`을 써요.
+- 처음 올릴 때와 `compose.server.yaml` · `Caddyfile`을 고쳤을 때는 끝의 `app`을 빼고 `up -d --force-recreate`로 전부 다시 띄워요.
 - 마지막의 `--force-recreate app`을 빼면 안 돼요. `web` 폴더를 새로 풀면 서버가 예전 폴더를 붙잡고 있어서 화면이 404가 돼요.
-- 접속: `http://<서버 주소>/m` (휴대폰), `http://<서버 주소>/pc` (관리자 페이지).
-- 설치형 앱은 서버 주소를 넣어 다시 만들어요: `build_android.bat http://<서버 주소>`
+- 접속: `https://<도메인>/m` (휴대폰), `https://<도메인>/pc` (관리자 페이지). `http://`나 `www.`로 와도 여기로 넘어가요.
+- 설치형 앱은 서버 주소를 넣어 다시 만들어요: `build_android.bat https://<도메인>`
+
+**백업 (하루 한 번)** — 서버에서
+```bash
+# backend/server-backup.sh 를 서버의 ~/byeoljari 에 올린 뒤
+chmod 700 ~/byeoljari/server-backup.sh
+~/byeoljari/server-backup.sh        # 한 번 돌려 본다 → ~/byeoljari/backup/db-날짜.sql.gz
+crontab -e                          # 아래 줄을 넣는다 (서버 시계가 UTC 면 18:30 = 한국 새벽 3:30)
+# 30 18 * * * $HOME/byeoljari/server-backup.sh >> $HOME/byeoljari/backup/backup.log 2>&1
+```
+- 기록 · 계정 · 사진 · 접속 기록이 모두 들어가요. 30일 치를 두고 오래된 것은 지워요.
+- 되돌리기: `gunzip -c backup/db-날짜.sql.gz | docker compose -f compose.yaml -f compose.server.yaml exec -T postgres psql -U postgres`
+- 서버가 통째로 망가지면 이 폴더도 사라져요. 가끔 내 PC로도 내려받아 둬요: `scp -i <열쇠.pem> ubuntu@<서버 주소>:byeoljari/backup/db-날짜.sql.gz .`
+
+**접속 기록** — 서버 DB의 `access_log` 표에만 남아요 (화면에는 없어요). 로그인 성공 · 실패, 로그아웃, 저장, 가입 신청, 승인 · 권한, 비밀번호 바꾸기를 시각 · 계정 · 접속 주소와 함께 400일 동안 둬요.
+```bash
+docker compose -f compose.yaml -f compose.server.yaml exec postgres psql -U postgres -d byeoljari_main \
+  -c "select at, login, ip, action, detail from byeoljari_new2.access_log order by id desc limit 50"
+```
 
 **실제 자료를 넣기 전에**
-- 도메인을 연결하고 **HTTPS**를 켜요. HTTP는 비밀번호와 기록이 암호화되지 않아요.
+- 서버를 국내(또는 기관이 정한 곳)에 둘지 정해요.
 - 쉬운 비밀번호 계정이 없는지, 관리자 페이지 권한이 꼭 필요한 사람에게만 있는지 확인해요.
-- DB 백업을 정해요 (예: `docker compose exec postgres pg_dump ...`를 정기적으로).
+- 서버 밖에도 백업을 둬요 (위의 "백업"은 서버 안에만 남아요).
 
 ---
 

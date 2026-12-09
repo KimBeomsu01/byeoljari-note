@@ -60,7 +60,97 @@ Future<void> openMainDb(Map<String, String> env) async {
       parameters: {'salt': salt, 'hash': hash},
     );
   }
+  // 접속 기록: 누가 · 언제 · 어디서 · 무엇을 (로그인 · 저장 · 계정 관리). 서버에만 남기고 화면에는 보여 주지 않는다.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS byeoljari_new2.access_log (
+      id bigserial PRIMARY KEY,
+      at timestamptz NOT NULL DEFAULT now(),
+      login text NOT NULL DEFAULT '',
+      ip text NOT NULL DEFAULT '',
+      action text NOT NULL,
+      detail text NOT NULL DEFAULT ''
+    )
+  ''');
+  await db.execute('CREATE INDEX IF NOT EXISTS access_log_at ON byeoljari_new2.access_log (at)');
   mainDb = db;
+  await trimAccessLog();
+  Timer.periodic(const Duration(days: 1), (_) => trimAccessLog());
+}
+
+// ── 접속 기록
+
+/// 접속 기록을 두는 날 수. 이보다 오래된 줄은 하루에 한 번 지운다.
+const accessLogDays = 400;
+
+Future<void> trimAccessLog() async {
+  try {
+    await mainDb?.execute("DELETE FROM byeoljari_new2.access_log WHERE at < now() - interval '$accessLogDays days'");
+  } catch (e) {
+    stderr.writeln('access log trim failed: $e');
+  }
+}
+
+String _short(String s, int max) => s.length <= max ? s : s.substring(0, max);
+
+/// 접속 기록 한 줄. 기록에 실패해도 요청은 그대로 처리한다. 비밀번호는 절대 넣지 않는다.
+/// action 예: login.ok · login.fail · logout · save.ok · save.denied · signup · user.status · user.admin ·
+/// user.password(관리자가 다시 정함) · password.change · password.fail
+Future<void> audit(HttpRequest? req, String action, {String login = '', String detail = ''}) async {
+  final db = mainDb;
+  if (db == null) return;
+  try {
+    await db.execute(
+      Sql.named('INSERT INTO byeoljari_new2.access_log (login,ip,action,detail) VALUES (@login,@ip,@action,@detail)'),
+      parameters: {
+        'login': _short(login, 40),
+        'ip': req == null ? '' : _short(clientIp(req), 60),
+        'action': action,
+        'detail': _short(detail, 300),
+      },
+    );
+  } catch (e) {
+    stderr.writeln('access log failed: $action: $e');
+  }
+}
+
+/// 내 비밀번호 바꾸기 (지금 비밀번호를 알아야 한다). 바꾸면 다른 기기의 로그인은 끊는다.
+Future<void> handleMyPassword(HttpRequest req, String me, String? token) async {
+  final db = mainDb!;
+  final res = req.response;
+  final body = await readJson(req);
+  final current = body['current'], next = body['password'];
+  if (me == 'admin') {
+    json(res, 400, {'error': '첫 관리자 비밀번호는 서버 설정(.env)에서 바꿔요.'});
+    return;
+  }
+  if (tooMany('pwchange|$me', 5, loginWindow)) {
+    json(res, 429, {'error': '지금 비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요.'});
+    return;
+  }
+  if (next is! String || next.length < minPasswordLength || next.length > 64) {
+    json(res, 400, {'error': '새 비밀번호는 $minPasswordLength자 이상으로 적어 주세요.'});
+    return;
+  }
+  final rows = await db.execute(Sql.named('SELECT salt,hash FROM byeoljari_new2.app_user WHERE id=@id'), parameters: {'id': me});
+  final row = rows.single.toColumnMap();
+  if (current is! String || !_sameBytes(hashPassword(current, row['salt'] as String).$2, row['hash'] as String)) {
+    noteAttempt('pwchange|$me');
+    await audit(req, 'password.fail', login: me);
+    json(res, 403, {'error': '지금 비밀번호가 맞지 않아요.'});
+    return;
+  }
+  if (keyboardPassword(current) == keyboardPassword(next)) {
+    json(res, 400, {'error': '지금 비밀번호와 다른 비밀번호를 적어 주세요.'});
+    return;
+  }
+  final (salt, hash) = hashPassword(next);
+  await db.execute(
+    Sql.named('UPDATE byeoljari_new2.app_user SET salt=@salt, hash=@hash WHERE id=@id'),
+    parameters: {'id': me, 'salt': salt, 'hash': hash},
+  );
+  sessions.removeWhere((t, s) => s.member && s.login == me && t != token);
+  await audit(req, 'password.change', login: me);
+  json(res, 200, {'ok': true});
 }
 
 // ── 비밀번호
@@ -160,7 +250,7 @@ Future<void> handleSignup(HttpRequest req) async {
     return;
   }
   // 도배 막기: 한 주소에서 1시간에 5번까지, 기다리는 신청은 모두 100개까지.
-  final ip = req.connectionInfo?.remoteAddress.address ?? '';
+  final ip = clientIp(req);
   if (tooMany('signup|$ip', 5, const Duration(hours: 1))) {
     json(res, 429, {'error': '가입 신청을 너무 많이 보냈어요. 1시간 뒤에 다시 해 주세요.'});
     return;
@@ -192,6 +282,7 @@ Future<void> handleSignup(HttpRequest req) async {
     return;
   }
   noteAttempt('signup|$ip');
+  await audit(req, 'signup', login: id, detail: name);
   final (salt, hash) = hashPassword(password);
   final added = await db.execute(
     Sql.named('''
@@ -272,6 +363,7 @@ Future<void> handleUsers(HttpRequest req, String me) async {
     );
     // 그 계정으로 로그인해 있던 기기는 모두 끊는다
     sessions.removeWhere((_, s) => s.member && s.login == target.id);
+    await audit(req, 'user.password', login: me, detail: target.id);
   }
   final status = body['status'];
   final adminFlag = body['admin'];
@@ -299,6 +391,8 @@ Future<void> handleUsers(HttpRequest req, String me) async {
       'me': me,
     },
   );
+  if (status != null) await audit(req, 'user.status', login: me, detail: '${target.id} → $status');
+  if (adminFlag is bool) await audit(req, 'user.admin', login: me, detail: '${target.id} → ${adminFlag ? '켬' : '끔'}');
   json(res, 200, {'user': memberJson((await findMember(target.id))!)});
 }
 

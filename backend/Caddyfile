@@ -1,0 +1,12 @@
+# HTTPS 문지기 (Caddy). 인터넷 서버에서만 쓴다 (compose.server.yaml).
+# - 인증서(Let's Encrypt)를 스스로 받고 갱신한다. 80 · 443 포트가 열려 있어야 한다.
+# - http:// 로 오면 https:// 로 넘긴다.
+# - 도메인은 서버의 .env 에 SITE_DOMAIN=<도메인> 으로 적는다.
+{$SITE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8080
+}
+
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}

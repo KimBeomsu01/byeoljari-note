@@ -41,18 +41,18 @@ function login(error = null) {
   document.title = '별자리노트';
   root.innerHTML = `<div class="login"><div class="box">
     <div class="logo">${icon('auto_awesome_rounded', 26)}</div>
-    <div class="row" style="justify-content:center;margin-top:16px;gap:8px"><span style="font-size:24px;font-weight:700;letter-spacing:-0.6px">별자리노트</span><span style="font-size:12px;color:var(--g300)">|</span><span style="font-size:12px;font-weight:600;color:var(--g600)">생활관</span></div>
-    <div style="margin-top:4px;text-align:center;font-size:12px;color:var(--g500)">울산 혜진원 장애인거주시설</div>
+    <div class="row" style="justify-content:center;margin-top:16px;gap:8px"><span style="font-size:var(--f24);font-weight:700;letter-spacing:-0.6px">별자리노트</span><span style="font-size:var(--f12);color:var(--g300)">|</span><span style="font-size:var(--f12);font-weight:600;color:var(--g600)">생활관</span></div>
+    <div style="margin-top:4px;text-align:center;font-size:var(--f12);color:var(--g500)">혜진원</div>
     <form class="card sh" style="margin-top:24px" autocomplete="on" novalidate>
-      <div style="font-size:20px;font-weight:700;letter-spacing:-0.5px">로그인</div>
-      <div style="margin-top:4px;font-size:12px;color:var(--g500)">가입한 아이디로 들어가요.</div>
+      <div style="font-size:var(--f20);font-weight:700;letter-spacing:-0.5px">로그인</div>
+      <div style="margin-top:4px;font-size:var(--f12);color:var(--g500)">가입한 아이디로 들어가요.</div>
       <label class="field" style="margin-top:20px">${icon('person_outline_rounded', 20)}<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디" aria-label="아이디" enterkeyhint="next"></label>
       <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="password" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호" enterkeyhint="go"></label>
       <div class="err" ${error ? '' : 'hidden'}>${icon('error_outline_rounded', 18)}<span>${esc(error ?? '')}</span></div>
       <button class="btn violet h52 full press" style="margin-top:20px" type="submit">로그인</button>
       <button class="linkbtn" style="margin-top:8px" type="button" data-signup>처음이세요? 회원가입</button>
     </form>
-    <div style="margin-top:16px;text-align:center;font-size:12px;color:var(--g500)">예전 화면은 주소 끝의 /m 을 빼고, PC 화면은 /pc 를 붙여서 열어요.</div>
+    <div style="margin-top:16px;text-align:center;font-size:var(--f12);color:var(--g500)">예전 화면은 주소 끝의 /m 을 빼고, PC 화면은 /pc 를 붙여서 열어요.</div>
   </div></div>`;
   const form = root.querySelector('form');
   const errBox = form.querySelector('.err');
@@ -87,15 +87,15 @@ async function signup() {
   el.className = 'page';
   el.innerHTML = `<div class="pbar"><div class="in"><button class="back" aria-label="뒤로">${icon('arrow_back', 24)}</button><div class="ti">회원가입</div></div></div>
     <div class="pcontent"><form class="card sh" novalidate>
-      <div style="font-size:20px;font-weight:700">선생님 가입</div>
-      <div style="margin-top:4px;font-size:12px;color:var(--g500)">가입하면 관리자가 확인하고 승인해요.</div>
+      <div style="font-size:var(--f20);font-weight:700">선생님 가입</div>
+      <div style="margin-top:4px;font-size:var(--f12);color:var(--g500)">가입하면 관리자가 확인하고 승인해요.</div>
       <label class="field" style="margin-top:20px">${icon('badge_outlined', 20)}<input name="name" placeholder="이름" aria-label="이름"></label>
       <label class="field" style="margin-top:10px">${icon('person_outline_rounded', 20)}<input name="id" autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="아이디 (영문 · 숫자)" aria-label="아이디"></label>
       <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="pw" type="password" autocomplete="new-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호"></label>
       <label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="pw2" type="password" autocomplete="new-password" placeholder="비밀번호 확인" aria-label="비밀번호 확인"></label>
-      <div style="margin-top:18px;font-size:13px;font-weight:700;color:var(--g800)">담당 반 (안 골라도 돼요 · 나중에 관리자 페이지에서 정해요)</div>
-      <div class="chips" style="margin-top:8px" data-classes><span style="font-size:12px;color:var(--g500)">반 목록을 불러오는 중…</span></div>
-      <div data-err style="margin-top:12px;font-size:13px;font-weight:600;color:var(--red)" hidden></div>
+      <div style="margin-top:18px;font-size:var(--f13);font-weight:700;color:var(--g800)">담당 반 (안 골라도 돼요 · 나중에 관리자 페이지에서 정해요)</div>
+      <div class="chips" style="margin-top:8px" data-classes><span style="font-size:var(--f12);color:var(--g500)">반 목록을 불러오는 중…</span></div>
+      <div data-err style="margin-top:12px;font-size:var(--f13);font-weight:600;color:var(--red)" hidden></div>
       <button class="btn violet h52 full press" style="margin-top:20px" type="submit">가입 신청</button>
     </form></div>`;
   document.body.append(el);
@@ -110,8 +110,8 @@ async function signup() {
   try {
     const { classes } = await request('signup/classes');
     box.innerHTML = classes.length ? classes.map((c) => `<button type="button" class="chip" data-c="${esc(c.id)}">${esc(c.name)}</button>`).join('')
-      : '<span style="font-size:12px;color:var(--g500)">아직 만들어진 반이 없어요.</span>';
-  } catch { box.innerHTML = '<span style="font-size:12px;color:var(--g500)">아직 만들어진 반이 없어요.</span>'; }
+      : '<span style="font-size:var(--f12);color:var(--g500)">아직 만들어진 반이 없어요.</span>';
+  } catch { box.innerHTML = '<span style="font-size:var(--f12);color:var(--g500)">아직 만들어진 반이 없어요.</span>'; }
   box.addEventListener('click', (e) => {
     const c = e.target.closest('[data-c]');
     if (!c) return;
@@ -135,8 +135,8 @@ async function signup() {
       await request('signup', 'POST', { name, id, password: pw, classIds: [...picked] });
       el.querySelector('.pcontent').innerHTML = `<div class="card sh" style="text-align:center">
         <div style="color:var(--violet);display:flex;justify-content:center">${icon('mark_email_read_rounded', 48)}</div>
-        <div style="margin-top:12px;font-size:20px;font-weight:700">가입 신청을 보냈어요</div>
-        <div style="margin-top:8px;font-size:14px;color:var(--g600)">관리자가 승인하면 로그인할 수 있어요.</div>
+        <div style="margin-top:12px;font-size:var(--f20);font-weight:700">가입 신청을 보냈어요</div>
+        <div style="margin-top:8px;font-size:var(--f14);color:var(--g600)">관리자가 승인하면 로그인할 수 있어요.</div>
         <button class="btn violet h52 full press" style="margin-top:20px" data-done>로그인으로 돌아가기</button></div>`;
       el.querySelector('[data-done]').addEventListener('click', close);
     } catch (x) {

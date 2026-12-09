@@ -50,6 +50,7 @@ class HandoverData {
     // 할 일 줄: 체온 기록이 아닌 기록의 열린 할 일 (체온 기록의 재측정 할 일은 체온 카드 안에 [재측정 완료]로 보인다).
     todos = all.where((e) => isOpenTask(e) && e.measurementId == null && !onCaseCard(e)).toList()..sort(_byDue);
     // 최신 기록: 직전 근무 이후 기록 + 열린 할 일이 있는 체온 기록 + 고정 공지. 긴급 카드·할 일 줄에 올라간 기록은 뺀다.
+    history = all.where((e) => !onCaseCard(e) && !(isOpenTask(e) && e.measurementId == null)).toList();
     feed = all
         .where((e) =>
             !onCaseCard(e) &&
@@ -79,6 +80,9 @@ class HandoverData {
   late final List<Case> cases;
   late final List<Entry> todos;
   late final List<Entry> feed;
+
+  /// 지난 기록까지 모두 (최신순, 할 일 줄에 올라간 것은 빼고). 인수인계 화면이 날짜별로 열어 보여 준다.
+  late final List<Entry> history;
 
   /// 오늘 측정 시점이 지났는데 기록이 없는 별님.
   late final List<Resident> missed;

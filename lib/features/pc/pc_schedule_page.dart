@@ -292,7 +292,7 @@ class _PcSchedulePageState extends ConsumerState<PcSchedulePage> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('혜진원 장애인거주시설', style: pcText(pcBase, color: Ds.gray500)),
+                          Text('혜진원', style: pcText(pcBase, color: Ds.gray500)),
                           const SizedBox(width: 4),
                           Text('•', style: pcText(pcBase, color: Ds.gray500)),
                           const SizedBox(width: 4),

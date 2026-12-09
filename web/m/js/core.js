@@ -3,7 +3,21 @@ import { esc, icon } from './ui.js';
 import { shortName, ms } from './repo.js';
 
 /// 화면에 보여 주는 버전 (프로필). Flutter lib/app.dart 의 appVersion, pubspec.yaml 의 version 과 같이 올린다.
-export const APP_VERSION = '3.00';
+export const APP_VERSION = '1.00';
+
+/// 글자 크기 단계 (0 기본 · 1 크게 · 2 더 크게). 기기에 기억한다. 표는 app.css 의 --f* 변수.
+const FZ_KEY = 'byeoljari_fz';
+export const FONT_STEPS = ['기본', '크게', '더 크게'];
+export function fontStep() { return Number(document.documentElement.dataset.fz) || 0; }
+export function setFontStep(n) {
+  document.documentElement.dataset.fz = String(n);
+  try { localStorage.setItem(FZ_KEY, String(n)); } catch { /* 기억 못 해도 이번에는 그대로 쓴다 */ }
+}
+{
+  let saved = 0;
+  try { saved = Number(localStorage.getItem(FZ_KEY)) || 0; } catch { /* */ }
+  document.documentElement.dataset.fz = String(saved >= 0 && saved < FONT_STEPS.length ? saved : 0);
+}
 
 export const app = {
   store: null,
@@ -73,7 +87,7 @@ export function confirmBar(e) {
   if (e.authorId !== me) {
     btn = confirmed
       ? `<span class="btn h36 sm" style="margin-left:4px;color:var(--g500);background:var(--g100)">${icon('check_rounded', 15)}<span>확인함</span></span>`
-      : `<span class="mark-wrap"><button class="btn h36 violet press" style="font-size:12px;padding:0 16px" data-act="confirm" data-id="${esc(e.id)}">${icon('check_rounded', 16)}<span>확인했어요</span></button>${isTarget ? '<span class="mark" aria-label="확인 필요">!</span>' : ''}</span>`;
+      : `<span class="mark-wrap"><button class="btn h36 violet press" style="font-size:var(--f12);padding:0 16px" data-act="confirm" data-id="${esc(e.id)}">${icon('check_rounded', 16)}<span>확인했어요</span></button>${isTarget ? '<span class="mark" aria-label="확인 필요">!</span>' : ''}</span>`;
   }
   return `<div class="confirm">${icon('fact_check_outlined', 16, 'amber')}<span class="st">${esc(status)}</span>${btn}</div>`;
 }

@@ -1,22 +1,40 @@
-// 01 인수인계: 머리(알림 · 프로필) → 복약 가이드 → 할 일 → 최신 기록 (오늘 것만, 더보기 20개씩) + [기록하기].
-import { app, mutate, markRead, residentCircle, timeText, confirmBar, deviationColor, ms } from './core.js';
+// 01 인수인계: 머리(알림 · 프로필) → 복약 가이드 → 할 일 → 최신 기록 (오늘 것만, 맨 아래 [○월 ○일 기록 보기]로 하루씩 더) + [기록하기].
+import { app, mutate, markRead, residentCircle, timeText, confirmBar, deviationColor, ms, fontStep, setFontStep, FONT_STEPS } from './core.js';
 import { esc, icon, renderList, haptic, toast } from './ui.js';
 import { relTime, fmtC, diffWords, dayStart, displayName, iso } from './repo.js';
 import { openEntry, openMedGuide, showNoticeCenter, showProfile, showWriteSheet, showPostActions } from './pages.js';
 import { openQuick } from './quick.js';
 import { goResidentCard } from './nav.js';
 
-const PAGE = 20;
-let older = 0;
+/// 이 날 0시부터 보여 준다. null 이면 오늘. [○월 ○일 기록 보기]를 누르면 그 날로 내려간다.
+let from = null;
+let nextDay = null;
+/// 접어 둔 날 (제목 줄만 보인다)과 지금 목록에 있는 날 (최신순).
+const closed = new Set();
+let openDays = [];
+/// 날짜 제목을 눌렀다: 접힌 날은 펴고, 펴진 날은 접는다 (Flutter _toggleDay 와 같은 규칙).
+/// 맨 아래(가장 오래된) 날이 접히면 목록에서 빼고 맨 아래 단추로 돌린다. 오늘은 접혀도 남는다.
+function toggleDay(day) {
+  if (!closed.delete(day)) closed.add(day);
+  const today = dayStart(Date.now());
+  const left = [...openDays];
+  while (left.length && left.at(-1) !== today && closed.has(left.at(-1))) closed.delete(left.pop());
+  from = !left.length || left.at(-1) === today ? null : left.at(-1);
+}
+function dayLabel(day, now) {
+  const d = new Date(day), y = new Date(now).getFullYear();
+  return `${d.getFullYear() === y ? '' : d.getFullYear() + '년 '}${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
 let root, list, badgeEl, fab;
 
 export function mountHandover(container) {
   root = container;
   root.innerHTML = `
-    <header class="appbar fixed">
+    <header class="appbar fixed fz0">
       <div class="bar">
         <span class="brand">별자리노트</span><span class="sep">|</span><span class="section">인수인계</span>
         <span class="grow"></span>
+        <button class="iconbtn fzbtn" data-act="font-step" aria-label="글자 크기" title="글자 크기"><span>가</span><span>가</span><span>가</span></button>
         <button class="iconbtn" data-act="notices" aria-label="알림" title="알림">${icon('notifications_rounded', 23)}<span class="badge" hidden></span></button>
         <button class="me" data-act="profile" aria-label="프로필" title="프로필">${icon('person_rounded', 20)}</button>
       </div>
@@ -38,13 +56,14 @@ export function renderHandover() {
   badgeEl.textContent = n > 99 ? '99+' : String(n);
   fab.hidden = app.tab !== 0 || repo.classes.length === 0;
 
-  const { todos, feed: all } = repo.handover(me, now);
+  const { todos, history: all } = repo.handover(me, now);
   const today = dayStart(now);
-  let todayCount = 0;
-  while (todayCount < all.length && ms(all[todayCount].createdAt) >= today) todayCount++;
-  const shown = Math.min(all.length, todayCount + older);
+  const start = from ?? today;
+  let shown = 0;
+  while (shown < all.length && ms(all[shown].createdAt) >= start) shown++;
   const feed = all.slice(0, shown);
-  const hidden = all.length - shown;
+  // 다음에 열 날 = 아직 안 보인 기록 가운데 가장 최근 날 (기록이 없는 날은 건너뛴다).
+  nextDay = shown < all.length ? dayStart(ms(all[shown].createdAt)) : null;
   const g = repo.medGuide;
   const body = repo.medGuideBody().trim();
 
@@ -58,9 +77,22 @@ export function renderHandover() {
   }];
   for (const e of todos) items.push({ key: 'todo-' + e.id, html: todoRow(e, now) });
   if (all.length) items.push({ key: 'title', html: '<div class="sec-title">최신 기록</div>' });
-  if (!feed.length && hidden > 0) items.push({ key: 'today-empty', html: '<div class="empty">오늘 기록은 아직 없어요</div>' });
-  for (const e of feed) items.push({ key: 'feed-' + e.id, html: feedCard(e, now) });
-  if (hidden > 0) items.push({ key: 'more', html: `<button class="btn gray h48 full press" data-act="feed-more">이전 기록 더보기 (${Math.min(hidden, PAGE)}개)</button>` });
+  // 날짜별로 묶는다 (최신순). 날마다 제목 줄이 있고, 누르면 접히고 펴진다.
+  const byDay = new Map();
+  for (const e of feed) {
+    const day = dayStart(ms(e.createdAt));
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(e);
+  }
+  openDays = [...byDay.keys()];
+  if (all.length && !byDay.has(today)) items.push({ key: 'today-empty', html: '<div class="empty">오늘 기록은 아직 없어요</div>' });
+  for (const [day, entries] of byDay) {
+    const open = !closed.has(day);
+    const label = (day === today ? '오늘 · ' : '') + dayLabel(day, now);
+    items.push({ key: 'day-' + day, html: `<button class="dayhead" data-act="day-toggle" data-day="${day}" aria-expanded="${open}" aria-label="${esc(label)} 기록 ${open ? '접기' : '펴기'}"><span class="t">${esc(label)}</span><span class="c">${entries.length}개</span><span class="grow"></span><span class="chev">${icon('chevron_right_rounded', 24)}</span></button>` });
+    if (open) for (const e of entries) items.push({ key: 'feed-' + e.id, html: feedCard(e, now) });
+  }
+  if (nextDay != null) items.push({ key: 'more', html: `<button class="btn gray h48 full press" data-act="feed-more">${esc(dayLabel(nextDay, now))} 기록 보기</button>` });
   if (!todos.length && !all.length) items.push({ key: 'empty', html: '<div class="empty">아직 기록이 없어요</div>' });
   renderList(list, items);
 }
@@ -68,7 +100,7 @@ export function renderHandover() {
 function nameLink(rid, size, fontPx, lh, unreadEntry) {
   const r = app.repo.resident(rid);
   if (!r) return '';
-  return `<button class="namelink" data-act="open-resident" data-rid="${esc(rid)}" ${unreadEntry ? `data-id="${esc(unreadEntry)}"` : ''} aria-label="${esc(r.name)} 별님카드 열기">${residentCircle(rid, size)}<span class="n" style="font-size:${fontPx}px;line-height:${lh}">${esc(r.name)}</span></button>`;
+  return `<button class="namelink" data-act="open-resident" data-rid="${esc(rid)}" ${unreadEntry ? `data-id="${esc(unreadEntry)}"` : ''} aria-label="${esc(r.name)} 별님카드 열기">${residentCircle(rid, size)}<span class="n" style="font-size:var(--f${fontPx});line-height:${lh}">${esc(r.name)}</span></button>`;
 }
 
 function feedCard(e, now) {
@@ -88,12 +120,12 @@ function feedCard(e, now) {
     const judge = !m ? '' : (m.voidedAt ? '무효' : diffWords(diff));
     const color = !m || m.voidedAt ? 'var(--g500)' : deviationColor(base.sideOf(m.value));
     return `<article class="card tap press" data-act="open-entry" data-id="${id}">
-      <div class="row">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:8px"></span>
+      <div class="row fz1">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:8px"></span>
         <span class="grow" style="display:flex">${rid ? nameLink(rid, 28, 16, 1.5, e.id) : ''}</span>${timeText(time, unread)}</div>
       <div class="vital-box"><div class="grow row" style="align-items:baseline;overflow:hidden">
         <span class="v ${m?.voidedAt ? 'void' : ''}">${m ? fmtC(m.value) : '-'}</span><span class="j" style="color:${color}">${esc(judge)}</span></div>
         <span class="s">${base ? `평소 ${fmtC(base.value)}` : ''}</span></div>
-      ${rid ? `<div class="foot right"><button class="btn h36 violet press" style="font-size:12px" data-act="remeasure" data-rid="${esc(rid)}" data-id="${id}">${icon('thermostat_rounded', 16)}<span>재측정하기</span></button></div>` : ''}
+      ${rid ? `<div class="foot right"><button class="btn h36 violet press" style="font-size:var(--f12)" data-act="remeasure" data-rid="${esc(rid)}" data-id="${id}">${icon('thermostat_rounded', 16)}<span>재측정하기</span></button></div>` : ''}
     </article>`;
   }
 
@@ -115,15 +147,15 @@ function feedCard(e, now) {
     }
     bodyHtml += esc(raw.slice(at));
     return `<article class="card tap press notice-class" data-act="open-entry" data-id="${id}">
-      <div class="row"><span class="tag blue">${esc(cls.name)}</span><span style="width:6px"></span>
-        <span class="grow ell" style="font-size:12px;line-height:1.33;color:var(--g600)">${esc(who)}</span>${timeText(time, unread)}${more}</div>
+      <div class="row fz1"><span class="tag blue">${esc(cls.name)}</span><span style="width:6px"></span>
+        <span class="grow ell" style="font-size:var(--f12);line-height:1.33;color:var(--g600)">${esc(who)}</span>${timeText(time, unread)}${more}</div>
       <div class="b">${bodyHtml}</div>${e.needsConfirm ? `<div class="foot">${confirmBar(e)}</div>` : ''}</article>`;
   }
 
   return `<article class="card tap press" data-act="open-entry" data-id="${id}">
-    <div class="row">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:6px"></span>
+    <div class="row fz1">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:6px"></span>
       ${rid ? nameLink(rid, 24, 14, 1.43, e.id) : ''}<span style="width:6px"></span>
-      <span class="grow ell" style="font-size:12px;line-height:1.33;color:var(--g500)">${esc(author.name)}</span>${timeText(time, unread)}${more}</div>
+      <span class="grow ell" style="font-size:var(--f12);line-height:1.33;color:var(--g500)">${esc(author.name)}</span>${timeText(time, unread)}${more}</div>
     <div class="quote">"${esc(e.body ?? '')}"</div>
     ${e.needsConfirm ? `<div class="foot">${confirmBar(e)}</div>` : ''}</article>`;
 }
@@ -134,20 +166,28 @@ function todoRow(e, now) {
   const body = (e.body ?? '').replace(/\n/g, ' ').trim();
   const unread = repo.isUnread(e, app.me);
   return `<article class="card tap press" style="padding:16px" data-act="open-entry" data-id="${esc(e.id)}"><div class="row">
-    <div class="grow"><div class="row"><span class="tag small">${esc(e.classId ? repo.classOf(e.classId).name : '전체')}</span><span style="width:6px"></span>
+    <div class="grow"><div class="row fz0"><span class="tag small">${esc(e.classId ? repo.classOf(e.classId).name : '전체')}</span><span style="width:6px"></span>
       ${rid ? nameLink(rid, 24, 14, 1.43, e.id) : `<span class="n" style="font-weight:700">${esc(repo.staff(e.authorId).name)}</span>`}<span style="width:6px"></span>
-      ${unread ? '<span class="dot" style="margin-right:4px"></span>' : ''}<span style="font-size:11px;line-height:1.5;color:var(--g500)" class="num">${esc(relTime(ms(e.createdAt), now))}</span></div>
-      <div class="ell" style="margin-top:4px;font-size:12px;line-height:1.33;color:var(--g600)">${esc(body || e.task.label)}</div></div>
-    <span style="width:12px"></span><button class="btn h36 tonal press" style="font-size:12px;font-weight:700;padding:0 14px" data-act="todo-done" data-id="${esc(e.id)}">완료</button></div></article>`;
+      ${unread ? '<span class="dot" style="margin-right:4px"></span>' : ''}<span style="font-size:var(--f11);line-height:1.5;color:var(--g500)" class="num">${esc(relTime(ms(e.createdAt), now))}</span></div>
+      <div class="ell" style="margin-top:4px;font-size:var(--f12);line-height:1.33;color:var(--g600)">${esc(body || e.task.label)}</div></div>
+    <span style="width:12px"></span><button class="btn h36 tonal press" style="font-size:var(--f12);font-weight:700;padding:0 14px" data-act="todo-done" data-id="${esc(e.id)}">완료</button></div></article>`;
 }
 
 // ── 누름
 Object.assign(app.acts, {
+  // 글자 크기: 기본 → 크게 → 더 크게 → 기본. 다이얼처럼 폭을 재서 그리는 화면이 있어 모두 다시 그린다.
+  'font-step': (el) => {
+    const n = (fontStep() + 1) % FONT_STEPS.length;
+    setFontStep(n);
+    el.setAttribute('aria-label', `글자 크기: 지금 ${FONT_STEPS[n]}`);
+    for (const r of app.renderers) r();
+  },
   notices: () => showNoticeCenter(),
   profile: () => showProfile(),
   write: () => showWriteSheet(),
   medguide: () => openMedGuide(),
-  'feed-more': () => { older += PAGE; renderHandover(); },
+  'feed-more': () => { if (nextDay != null) { from = nextDay; closed.delete(nextDay); } renderHandover(); },
+  'day-toggle': (el) => { toggleDay(Number(el.dataset.day)); renderHandover(); },
   'open-entry': (el) => {
     const id = el.dataset.id;
     markRead(id);

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app.dart' show residentCardTargetProvider;
 import '../../core/ds.dart';
+import '../../core/font_scale.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
 import '../../core/providers.dart';
@@ -418,16 +419,20 @@ class _ClassButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             alignment: Alignment.center,
             decoration: BoxDecoration(color: on ? Ds.gray100 : const Color(0x00F2F4F6), borderRadius: BorderRadius.circular(10)),
-            child: Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: T.bodyLg,
-                  height: 1.5,
-                  letterSpacing: -0.4,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                  color: on ? Ds.gray900 : Ds.gray500,
-                )),
+            // 반 이름 칸은 폭이 정해져 있다: 18까지만 커진다.
+            child: FontCap(
+              max: 18,
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.bodyLg,
+                    height: 1.5,
+                    letterSpacing: -0.4,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                    color: on ? Ds.gray900 : Ds.gray500,
+                  )),
+            ),
           ),
         ),
       );

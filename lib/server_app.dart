@@ -212,6 +212,8 @@ class _ServerAppState extends State<ServerApp> {
               'admin': ?admin,
             }))['user'] as Map)
                 .cast<String, dynamic>(),
+            setPassword: (id, password) => _tryRequest(store, 'users', {'id': id, 'password': password}),
+            changeMyPassword: (current, next) => _tryRequest(store, 'me/password', {'current': current, 'password': next}),
           )),
         ],
         child: ByeoljariApp(pc: isPc),
@@ -354,7 +356,7 @@ class _LoginPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      '울산 혜진원 장애인거주시설',
+                      '혜진원',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: T.caption, color: Ds.gray500),
                     ),
@@ -476,6 +478,18 @@ class _LoginPage extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 요청을 보내고, 서버가 거절하면 그 안내 글을 돌려준다 (되면 null).
+Future<String?> _tryRequest(_ServerStore store, String path, Map<String, Object?> body) async {
+  try {
+    await store.request(path, 'POST', body);
+    return null;
+  } on _ServerError catch (e) {
+    return e.message;
+  } catch (_) {
+    return '서버에 연결하지 못했어요. 다시 해 주세요.';
   }
 }
 

@@ -83,13 +83,13 @@ const _medical = <String, ({String code, String? diagnosis, String? cautions, St
   ),
   '박승민': (
     code: 'HJ-2019-041',
-    diagnosis: '지적장애 1급, 자폐성 장애',
+    diagnosis: null,
     cautions: null,
     meds: null,
     prn: null,
     severe: true,
   ),
-  '최도윤': (code: 'HJ-2023-102', diagnosis: '지적장애 2급', cautions: null, meds: null, prn: null, severe: false),
+  '최도윤': (code: 'HJ-2023-102', diagnosis: null, cautions: null, meds: null, prn: null, severe: false),
 };
 
 final residents = <Resident>[
@@ -365,7 +365,7 @@ List<CalendarEvent> seedCalendar(DateTime anchor) {
       classId: 'milkyway', owner: '특수교사 김민호', detail: '은하수자리 3명 (김민준, 류은호, 최도윤 별님)');
   add(today, '09:30', '2층 물리치료실 관절 가동성 훈련', th, owner: '물리치료사 이원호', detail: '하체 보행 보조 기구 훈련 및 상지 스트레칭');
   add(today, '10:25', '촉탁의 비대면 화상 진료 세션', md, owner: '강다혜 촉탁의', detail: '강다혜 촉탁의 ↔ 박소연 수석간호사 화상 입회');
-  add(today, '11:30', '점심 식사 배식 및 연하장애 별님 맞춤 케어', c, owner: '영양조리팀 & 생활교사', detail: '연식/다진식 분류 확인, 식후 복약 지도 (6개 반)');
+  add(today, '11:30', '점심 식사 배식 및 별님 맞춤 케어', c, owner: '영양조리팀 & 생활교사', detail: '연식/다진식 분류 확인, 식후 복약 지도 (6개 반)');
   add(today, '13:00', '온수 목욕 진행 (은하수자리 1순위)', c,
       classId: 'milkyway', owner: '은하수자리 이수진', detail: '특수 목욕실 1호기 가동 · 수온 38.5°C 안정 유지 상태 확인');
   add(today, '14:00', '실내 감각 자유놀이 & 진정 음악 치료', th, owner: '생활재활교사 배정', detail: '물소리 음향 자극 및 촉각 블록 놀이 (대강당)');

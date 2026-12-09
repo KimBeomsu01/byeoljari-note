@@ -8,6 +8,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ds.dart';
+import 'core/font_scale.dart';
+import 'core/password_dialog.dart';
 import 'core/viewport.dart';
 import 'core/models.dart';
 import 'core/providers.dart';
@@ -23,7 +25,7 @@ import 'features/resident_card/resident_card_screen.dart';
 final logoutProvider = Provider<Future<void> Function()?>((ref) => null);
 
 /// 화면에 보여 주는 버전 (프로필). pubspec.yaml 의 version, web/m/js/core.js 의 APP_VERSION 과 같이 올린다.
-const appVersion = '3.00';
+const appVersion = '1.00';
 
 class ByeoljariApp extends ConsumerWidget {
   const ByeoljariApp({super.key, this.pc = false, this.fontFamilyForScreenshots});
@@ -48,13 +50,15 @@ class ByeoljariApp extends ConsumerWidget {
     scrollBehavior: const AppScrollBehavior(),
     builder: (context, child) {
       if (pc) return child!;
-      // 모바일 화면 폭(최대 440)으로 가운데에 보여준다.
-      return ColoredBox(
-        color: Ds.bg,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: Ds.screenMax),
-            child: child,
+      // 모바일 화면 폭(최대 440)으로 가운데에 보여준다. 글자 크기 단계([가가가] 단추)도 여기서 건다.
+      return FontScaleScope(
+        child: ColoredBox(
+          color: Ds.bg,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: Ds.screenMax),
+              child: child,
+            ),
           ),
         ),
       );
@@ -347,6 +351,8 @@ class _TabBar extends StatelessWidget {
 
 /// 머리 오른쪽 "프로필" 버튼이 여는 메뉴: 지금 사용자 · 사용자 바꾸기 · 자료 처음으로 · 로그아웃.
 Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
+  // 시트를 닫은 뒤에 띄우는 창(비밀번호 바꾸기)은 시트 밖의 이 화면에 띄운다.
+  final host = context;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -355,6 +361,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
         final repo = ref.watch(repoProvider);
         final me = ref.watch(currentUserProvider);
         final logout = ref.watch(logoutProvider);
+        final memberApi = ref.watch(memberApiProvider);
         // 의사를 뺀 직원으로 바꿀 수 있다.
         final staff = repo.allStaff.where((s) => s.role != Role.doctor).toList();
         return SafeArea(
@@ -449,8 +456,30 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                   ),
                 ],
                 ],
+                if (repo.memberMode && memberApi != null && me != 'admin') ...[
+                  const SizedBox(height: 24),
+                  DsButton(
+                    '비밀번호 바꾸기',
+                    key: const Key('change-password'),
+                    kind: DsButtonKind.outline,
+                    expand: true,
+                    icon: Icons.lock_outline_rounded,
+                    onPressed: () async {
+                      Navigator.pop(sheet);
+                      if (!host.mounted) return;
+                      final ok = await showPasswordDialog(
+                        host,
+                        title: '비밀번호 바꾸기',
+                        note: '바꾸면 다른 기기에서는 다시 로그인해야 해요.',
+                        askCurrent: true,
+                        submit: memberApi.changeMyPassword,
+                      );
+                      if (ok && host.mounted) showDsToast(host, '비밀번호를 바꿨어요');
+                    },
+                  ),
+                ],
                 if (logout != null) ...[
-                  SizedBox(height: repo.memberMode ? 24 : 8),
+                  SizedBox(height: repo.memberMode ? (memberApi != null && me != 'admin' ? 10 : 24) : 8),
                   DsButton(
                     '로그아웃',
                     kind: DsButtonKind.outline,
@@ -486,7 +515,10 @@ class MobileAppBar extends ConsumerWidget implements PreferredSizeWidget {
     final me = ref.watch(currentUserProvider);
     // 알림 숫자: 안 본 알림 + 내가 확인할 "확인해 주세요" 글 (1개면 1, 5개면 5).
     final unseen = repo.badgeCount(me);
-    return Container(
+    // 머리는 단추와 한 줄이라 글자를 키울 자리가 없다 (글자 크기 단계와 상관없이 그대로).
+    return FontCap(
+      maxStep: 0,
+      child: Container(
       height: 56,
       color: const Color(0xE6F2F4F6),
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -508,6 +540,7 @@ class MobileAppBar extends ConsumerWidget implements PreferredSizeWidget {
           ),
           if (repo.isDev) ...[const SizedBox(width: 8), const ExampleTag()],
           const Spacer(),
+          const Tooltip(message: '글자 크기', child: FontStepButton(color: Ds.gray900, dim: Ds.gray400)),
           Tooltip(
             message: '알림',
             child: InkResponse(
@@ -559,6 +592,7 @@ class MobileAppBar extends ConsumerWidget implements PreferredSizeWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

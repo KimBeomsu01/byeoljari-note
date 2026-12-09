@@ -127,7 +127,7 @@ export function renderCard() {
       <span class="nm">${esc(on ? r.name : shortName(r.name))}</span></button>`;
   }).join('') : '';
   resDial.querySelector('.empty-note')?.remove();
-  if (!residents.length) resDial.insertAdjacentHTML('beforeend', '<div class="empty-note" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--g500)">별님이 없어요</div>');
+  if (!residents.length) resDial.insertAdjacentHTML('beforeend', '<div class="empty-note" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--f13);color:var(--g500)">별님이 없어요</div>');
   positionDials();
 
   const showBody = !!sel;
@@ -269,7 +269,7 @@ function sparkline(rid, now) {
       <div class="grow fitbox"><span class="fit"><span class="l">평소 체온</span><span class="v num">${fmtTemp(base.value)}°</span>
       ${latest ? `<span class="pill num" style="background:${tone[0]};color:${tone[1]}">${when(ms(latest.measuredAt))} ${fmtTemp(latest.value)}°<small> (${fmtDiff(diff)}°)</small></span>` : ''}</span></div>
       <span class="note">${esc(base.note)}</span></div>
-    <div class="spark">${points.length ? sparkSvg(points, base, from, now) : `<div style="height:64px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--g500)">최근 ${SPARK_DAYS}일 동안 잰 체온이 없어요</div>`}</div>
+    <div class="spark">${points.length ? sparkSvg(points, base, from, now) : `<div style="height:64px;display:flex;align-items:center;justify-content:center;font-size:var(--f12);color:var(--g500)">최근 ${SPARK_DAYS}일 동안 잰 체온이 없어요</div>`}</div>
     ${points.length ? `<div class="spark-foot"><span>${SPARK_DAYS}일 전</span><span class="num" style="color:var(--g600);font-weight:500">기저치 ${fmtTemp(base.value)}°</span>${latest ? `<span class="num" style="font-weight:700;color:${diffColor}">현재 ${fmtTemp(latest.value)}°</span>` : ''}</div>` : ''}`;
 }
 
@@ -406,9 +406,9 @@ function item(x) {
     <div class="row"><span class="grow" style="display:flex"><span class="ktag ${sensory ? 'sensory' : ''}">${esc(kindTag(e))}</span></span><span style="width:8px"></span>
       <span class="meta"><span class="a">${esc(repo.staff(e.authorId).name)}</span>${observation ? `<span class="x">· 본 사람 ${repo.viewCount(e)}명</span>` : ''}<span>·</span><span class="num">${hhmm(ms(e.createdAt))}</span></span></div>
     ${e.title ? `<div class="tt">${esc(e.title)}</div>` : ''}${e.body ? `<div class="bd" ${e.title ? '' : 'style="margin-top:8px"'}>${esc(e.body)}</div>` : ''}
-    ${e.photoCount > 0 ? `<div class="row" style="gap:4px;margin-top:6px;font-size:12px;color:var(--g500)">${icon('photo_outlined', 14)}사진 ${e.photoCount}장</div>` : ''}
+    ${e.photoCount > 0 ? `<div class="row" style="gap:4px;margin-top:6px;font-size:var(--f12);color:var(--g500)">${icon('photo_outlined', 14)}사진 ${e.photoCount}장</div>` : ''}
     ${e.needsConfirm ? `<div style="margin-top:12px">${confirmBar(e)}</div>` : ''}
-    ${sensory ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--g100);font-size:11px;line-height:1.5;color:var(--g500)"><b style="color:var(--blue);font-weight:600">본 사람 ${repo.viewCount(e)}명</b> &nbsp;·&nbsp; 케어팀 공유</div>` : ''}
+    ${sensory ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--g100);font-size:var(--f11);line-height:1.5;color:var(--g500)"><b style="color:var(--blue);font-weight:600">본 사람 ${repo.viewCount(e)}명</b> &nbsp;·&nbsp; 케어팀 공유</div>` : ''}
   </article>`;
 }
 

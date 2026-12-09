@@ -1,9 +1,12 @@
 // 01 인수인계 카드 모양 (Main.dc.html의 ShiftSummaryCard · UrgentVitalCard · TodoRow · FeedCard 4종 · Fab).
 // 모두 글자·숫자만 받아 그린다. 실제 자료와 개발 DB 예시 카드가 같은 모양을 쓴다.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/ds.dart';
+import '../../core/font_scale.dart';
 import '../../core/theme.dart';
 
 // ── 작은 부품
@@ -101,6 +104,12 @@ class _HoButtonState extends State<HoButton> {
     );
   }
 }
+
+/// 카드 머리 줄 (반 꼬리표 · 이름 · 글쓴이 · 시간이 한 줄). 자리가 좁아서 글자는 "크게"까지만 커진다.
+Widget _headRow(List<Widget> children) => FontCap(maxStep: 1, child: Row(children: children));
+
+/// 할 일 줄의 머리: 옆에 [완료] 단추가 있어 더 좁다. 글자를 키우지 않는다.
+Widget _todoHeadRow(List<Widget> children) => FontCap(maxStep: 0, child: Row(children: children));
 
 /// 이름 글자를 누를 수 있게 (별님카드로).
 class _NameLink extends StatelessWidget {
@@ -645,8 +654,8 @@ class TodoRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
+              _todoHeadRow(
+                [
                   _tagBox(_SmallTag(classTag)),
                   const SizedBox(width: 6),
                   Flexible(
@@ -747,8 +756,8 @@ class VitalFeedCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
+        _headRow(
+          [
             _tagBox(DsTag(classTag)),
             const SizedBox(width: 8),
             Expanded(
@@ -769,56 +778,57 @@ class VitalFeedCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: Ds.gray50, borderRadius: BorderRadius.circular(Radii.inner)),
-          child: Row(
-            children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        tempText,
-                        style: TextStyle(
-                          fontSize: T.headline,
-                          height: 1.33,
-                          fontWeight: FontWeight.w700,
-                          color: voided ? Ds.gray400 : Ds.gray900,
-                          letterSpacing: -0.6,
-                          fontFeatures: tabular,
-                          decoration: voided ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        judgeText,
-                        style: TextStyle(
-                          fontSize: T.caption,
-                          height: 1.33,
-                          fontWeight: FontWeight.w600,
-                          color: judgeColor,
-                          fontFeatures: tabular,
-                        ),
-                      ),
-                    ],
+          child: Builder(builder: (context) {
+            final temp = Text(
+              tempText,
+              style: TextStyle(
+                fontSize: T.headline,
+                height: 1.33,
+                fontWeight: FontWeight.w700,
+                color: voided ? Ds.gray400 : Ds.gray900,
+                letterSpacing: -0.6,
+                fontFeatures: tabular,
+                decoration: voided ? TextDecoration.lineThrough : null,
+              ),
+            );
+            final judge = Text(
+              judgeText,
+              style: TextStyle(fontSize: T.caption, height: 1.33, fontWeight: FontWeight.w600, color: judgeColor, fontFeatures: tabular),
+            );
+            final side = Text(
+              sideText,
+              style: const TextStyle(fontSize: T.caption, height: 1.33, fontWeight: FontWeight.w500, color: Ds.gray600, fontFeatures: tabular),
+            );
+            // 글자를 키우면 한 줄에 안 들어간다: 체온 · 평소 값을 윗줄에, "평소보다 …"를 아랫줄에.
+            if (fontStepOf(context) > 0) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: temp)),
+                  const SizedBox(width: 8),
+                  side,
+                ]),
+                const SizedBox(height: 2),
+                judge,
+              ]);
+            }
+            return Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [temp, const SizedBox(width: 6), judge],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                sideText,
-                style: const TextStyle(
-                  fontSize: T.caption,
-                  height: 1.33,
-                  fontWeight: FontWeight.w500,
-                  color: Ds.gray600,
-                  fontFeatures: tabular,
-                ),
-              ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                side,
+              ],
+            );
+          }),
         ),
         // 체온 기록 글은 [확인했어요]가 없고 [재측정하기]만. 다시 재면 이 글이 새 값 · 새 시각으로 바뀐다.
         if (onRemeasure != null) ...[
@@ -1116,8 +1126,8 @@ class NoticeClassFeedCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
+        _headRow(
+          [
             _tagBox(DsTag(classTag, tone: TagTone.blue)),
             const SizedBox(width: 6),
             Expanded(
@@ -1181,25 +1191,33 @@ class ObservationFeedCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
+        _headRow(
+          [
             _tagBox(DsTag(classTag)),
             const SizedBox(width: 6),
-            Flexible(
-              child: _NameLink(
-                name,
-                leading: avatar,
-                onTap: onName,
-                style: const TextStyle(fontSize: T.body, height: 1.43, fontWeight: FontWeight.w700, color: Ds.gray900),
-              ),
-            ),
-            const SizedBox(width: 6),
+            // 이름이 먼저 자리를 잡고, 남는 자리에 글쓴이 (좁으면 글쓴이부터 … 로 줄어든다).
             Expanded(
-              child: Text(
-                author,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: T.caption, height: 1.33, color: Ds.gray500),
+              child: LayoutBuilder(
+                builder: (context, box) => Row(children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 6)),
+                    child: _NameLink(
+                      name,
+                      leading: avatar,
+                      onTap: onName,
+                      style: const TextStyle(fontSize: T.body, height: 1.43, fontWeight: FontWeight.w700, color: Ds.gray900),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: T.caption, height: 1.33, color: Ds.gray500),
+                    ),
+                  ),
+                ]),
               ),
             ),
             _TimeText(timeText, unread: unread),

@@ -28,9 +28,32 @@ class HandoverScreen extends ConsumerStatefulWidget {
 }
 
 class _HandoverScreenState extends ConsumerState<HandoverScreen> {
-  /// 처음엔 오늘 기록만. [이전 기록 더보기]를 누를 때마다 20개씩 더.
-  static const _pageSize = 20;
-  int _older = 0;
+  /// 처음엔 오늘 기록만. 맨 아래 [12월 8일 기록 보기]를 누를 때마다 하루씩 더 (기록이 없는 날은 건너뛴다).
+  /// 이 날 0시부터 보여 준다. null 이면 오늘.
+  DateTime? _from;
+
+  /// 접어 둔 날 (제목 줄만 보인다).
+  final _closed = <DateTime>{};
+
+  /// 날짜 제목을 눌렀다: 접힌 날은 펴고, 펴진 날은 접는다. [days] = 지금 목록에 있는 날 (최신순).
+  /// 맨 아래(가장 오래된) 날이 접히면 목록에서 빼고 맨 아래 [○월 ○일 기록 보기] 단추로 돌린다.
+  /// 그 위의 날도 접혀 있었으면 같이 뺀다. 오늘은 접혀도 목록에 남는다.
+  void _toggleDay(DateTime day, List<DateTime> days, DateTime today) {
+    setState(() {
+      if (!_closed.remove(day)) _closed.add(day);
+      final left = [...days];
+      while (left.isNotEmpty && left.last != today && _closed.contains(left.last)) {
+        _closed.remove(left.removeLast());
+      }
+      _from = left.isEmpty || left.last == today ? null : left.last;
+    });
+  }
+
+  static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+
+  /// "12월 8일". 올해가 아니면 "2025년 12월 31일".
+  static String _dayLabel(DateTime day, DateTime now) =>
+      '${day.year == now.year ? '' : '${day.year}년 '}${day.month}월 ${day.day}일';
   final _scroll = ScrollController();
 
   @override
@@ -84,12 +107,25 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
 
     Widget side(Widget w) => Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: w);
 
-    // 한 번에 보이는 기록: 오늘 하루치 + [이전 기록 더보기]로 연 만큼 (렉 방지).
-    final today = DateTime(now.year, now.month, now.day);
-    final todayCount = view.feed.takeWhile((e) => !e.createdAt.isBefore(today)).length;
-    final shown = (todayCount + _older).clamp(0, view.feed.length);
-    final feed = view.feed.take(shown).toList();
-    final hiddenOlder = view.feed.length - shown;
+    // 한 번에 보이는 기록: 오늘 하루치 + 맨 아래 [○월 ○일 기록 보기]로 연 날들 (렉 방지).
+    final today = _dayOf(now);
+    final from = _from ?? today;
+    final all = d.history;
+    final shown = all.takeWhile((e) => !e.createdAt.isBefore(from)).length;
+    final feed = all.take(shown).toList();
+    // 다음에 열 날 = 아직 안 보인 기록 가운데 가장 최근 날.
+    final nextDay = shown < all.length ? _dayOf(all[shown].createdAt) : null;
+    // 날짜별로 묶는다 (최신순). 날마다 제목 줄이 있고, 누르면 접히고 펴진다.
+    final days = <DateTime>[];
+    final byDay = <DateTime, List<Entry>>{};
+    for (final e in feed) {
+      final day = _dayOf(e.createdAt);
+      (byDay[day] ??= () {
+        days.add(day);
+        return <Entry>[];
+      }())
+          .add(e);
+    }
 
     // 카드는 화면에 보일 때만 만든다 (기록이 수백 개여도 스크롤이 가볍게).
     final items = <Widget Function()>[
@@ -101,19 +137,32 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         onTap: () => openMedGuide(context),
       )),
       for (final e in view.todos) () => side(_todoRow(repo, d, now, e)),
-      if (view.feed.isNotEmpty) () => side(const DsSectionTitle('최신 기록')),
-      if (feed.isEmpty && hiddenOlder > 0) () => side(const HoEmpty('오늘 기록은 아직 없어요')),
-      for (final e in feed) () => side(_feedCard(repo, d, now, e)),
-      if (hiddenOlder > 0)
+      if (all.isNotEmpty) () => side(const DsSectionTitle('최신 기록')),
+      if (all.isNotEmpty && !byDay.containsKey(today)) () => side(const HoEmpty('오늘 기록은 아직 없어요')),
+      for (final day in days) ...[
+        () => side(_DayHeader(
+              key: Key('day-${day.year}-${day.month}-${day.day}'),
+              label: day == today ? '오늘 · ${_dayLabel(day, now)}' : _dayLabel(day, now),
+              count: byDay[day]!.length,
+              open: !_closed.contains(day),
+              onTap: () => _toggleDay(day, days, today),
+            )),
+        if (!_closed.contains(day))
+          for (final e in byDay[day]!) () => side(_feedCard(repo, d, now, e)),
+      ],
+      if (nextDay != null)
         () => side(DsButton(
-              '이전 기록 더보기 (${hiddenOlder < _pageSize ? hiddenOlder : _pageSize}개)',
+              '${_dayLabel(nextDay, now)} 기록 보기',
               key: const Key('feed-more'),
               kind: DsButtonKind.gray,
               height: 48,
               expand: true,
-              onPressed: () => setState(() => _older += _pageSize),
+              onPressed: () => setState(() {
+                _from = nextDay;
+                _closed.remove(nextDay);
+              }),
             )),
-      if (view.isEmpty) () => side(const HoEmpty('아직 기록이 없어요')),
+      if (view.todos.isEmpty && all.isEmpty) () => side(const HoEmpty('아직 기록이 없어요')),
     ];
 
     return ColoredBox(
@@ -266,4 +315,48 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
       footer: _confirmBar(repo, d.me, e),
     );
   }
+}
+
+/// 날짜 제목 줄: "12월 8일  3개  ⌄". 누르면 그 날 기록이 접히고 펴진다.
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({super.key, required this.label, required this.count, required this.open, required this.onTap});
+  final String label;
+  final int count;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        expanded: open,
+        label: '$label 기록 ${open ? '접기' : '펴기'}',
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(children: [
+              Expanded(
+                child: Row(children: [
+                  // 날짜가 길어 줄에 안 들어가면 그만큼만 줄여 맞춘다.
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(label,
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: T.bodyLg, height: 1.5, fontWeight: FontWeight.w700, color: Ds.gray900)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text('$count개', style: const TextStyle(fontSize: T.label, color: Ds.gray500)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 24, color: Ds.gray500),
+            ]),
+          ),
+        ),
+      );
 }

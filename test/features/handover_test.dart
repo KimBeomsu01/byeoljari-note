@@ -397,21 +397,78 @@ void main() {
 
   });
 
-  testWidgets('최신 기록은 오늘 하루치만, [이전 기록 더보기]마다 20개씩 더', (tester) async {
+  testWidgets('최신 기록은 오늘 하루치만, 맨 아래 [○월 ○일 기록 보기]로 하루씩 더 · 날짜 제목으로 접고 펴기', (tester) async {
     final h = await pumpHandover(tester, user: nurse, size: const Size(390, 20000));
     final today = DateTime(clock.year, clock.month, clock.day);
-    final d = HandoverData(h.repo, nurse, clock);
-    final all = d.viewFor(HoFilter.all).feed;
+    DateTime dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+    final all = HandoverData(h.repo, nurse, clock).history;
     final older = all.where((e) => e.createdAt.isBefore(today)).toList();
     expect(older, isNotEmpty, reason: '시연 DB에 어제 기록이 있다');
     bool shownCard(Entry e) => find.byKey(ValueKey('feed-${e.id}')).evaluate().isNotEmpty;
     expect(older.any(shownCard), isFalse, reason: '처음엔 오늘 기록만');
     expect(all.where((e) => !e.createdAt.isBefore(today)).every(shownCard), isTrue);
-    await tester.ensureVisible(find.byKey(const Key('feed-more')));
+
+    // 단추 글자는 다음에 열 날짜 (기록이 있는 가장 가까운 지난 날).
+    final days = older.map((e) => dayOf(e.createdAt)).toSet().toList()..sort((a, b) => b.compareTo(a));
+    for (final (i, day) in days.take(2).indexed) {
+      final label = '${day.month}월 ${day.day}일';
+      expect(find.text('$label 기록 보기'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('feed-more')));
+      await tester.tap(find.byKey(const Key('feed-more')));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget, reason: '지난 날 기록 앞에 날짜 제목');
+      expect(older.where((e) => !e.createdAt.isBefore(day)).every(shownCard), isTrue, reason: '${i + 1}번 누르면 그 날까지');
+      expect(older.where((e) => e.createdAt.isBefore(day)).any(shownCard), isFalse);
+    }
+    // ── 접고 펴기 (지금 오늘 + days[0] + days[1] 이 열려 있다)
+    Finder head(DateTime day) => find.byKey(Key('day-${day.year}-${day.month}-${day.day}'));
+    Future<void> tapHead(DateTime day) async {
+      await tester.ensureVisible(head(day));
+      await tester.tap(head(day));
+      await tester.pumpAndSettle();
+    }
+
+    List<Entry> on(DateTime day) => all.where((e) => dayOf(e.createdAt) == day).toList();
+    String more(DateTime day) => '${day.month}월 ${day.day}일 기록 보기';
+
+    // 중간 날을 접으면 제목 줄은 남고 기록만 숨는다. 다시 누르면 펴진다.
+    await tapHead(days[0]);
+    expect(head(days[0]), findsOneWidget);
+    expect(on(days[0]).any(shownCard), isFalse);
+    expect(on(days[1]).every(shownCard), isTrue);
+    await tapHead(days[0]);
+    expect(on(days[0]).every(shownCard), isTrue);
+
+    // 맨 아래 날을 접으면 목록에서 빠지고 맨 아래 단추가 그 날짜로 바뀐다.
+    await tapHead(days[1]);
+    expect(head(days[1]), findsNothing);
+    expect(find.text(more(days[1])), findsOneWidget);
+    expect(on(days[0]).every(shownCard), isTrue);
+
+    // 접어 둔 날이 맨 아래가 되면 같이 빠진다: days[1] 을 다시 열고 days[0] 접기 → days[1] 접기.
     await tester.tap(find.byKey(const Key('feed-more')));
     await tester.pumpAndSettle();
-    expect(older.take(20).every(shownCard), isTrue);
-    expect(older.skip(20).any(shownCard), isFalse);
+    await tapHead(days[0]);
+    await tapHead(days[1]);
+    expect(head(days[0]), findsNothing);
+    expect(find.text(more(days[0])), findsOneWidget);
+
+    // 오늘은 접혀도 목록에 남는다.
+    await tapHead(today);
+    expect(head(today), findsOneWidget);
+    expect(all.any(shownCard), isFalse);
+    expect(find.text(more(days[0])), findsOneWidget);
+    await tapHead(today);
+    expect(all.where((e) => !e.createdAt.isBefore(today)).every(shownCard), isTrue);
+
+    // 끝까지 열면 단추가 없어진다.
+    for (var i = 0; i < days.length; i++) {
+      await tester.ensureVisible(find.byKey(const Key('feed-more')));
+      await tester.tap(find.byKey(const Key('feed-more')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const Key('feed-more')), findsNothing);
+    expect(all.every(shownCard), isTrue);
   });
 
   testWidgets('이름 옆 동그란 프로필 사진: 사진이 있으면 사진, 없으면 이름 두 글자', (tester) async {

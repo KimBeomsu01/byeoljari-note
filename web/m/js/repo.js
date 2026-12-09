@@ -354,7 +354,9 @@ export class Repo {
         !(openTask(e) && e.measurementId == null) &&
         (ms(e.createdAt) >= since || openTask(e) || (e.scope === 'facility' && e.pinned) ||
           (e.needsConfirm && this.confirmTargets(e).has(me) && !this.isConfirmed(e.id, me))));
-      return { todos, feed };
+      // 지난 기록까지 모두 (할 일 줄에 올라간 것은 빼고). 화면이 날짜별로 열어 보여 준다.
+      const history = all.filter((e) => !(openTask(e) && e.measurementId == null));
+      return { todos, feed, history };
     });
   }
   isUnread(e, me) { return e.authorId !== me && !this.isRead(e.id, me); }

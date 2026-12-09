@@ -54,6 +54,19 @@ const minPasswordLength = 8;
 /// 저장 기록을 몇 개까지 둘지.
 const historyKept = 300;
 
+/// 앞에 HTTPS 문지기(Caddy)를 둔 서버에서만 켠다 (compose.server.yaml 의 TRUST_PROXY=1).
+final trustProxy = Platform.environment['TRUST_PROXY'] == '1';
+
+/// 요청을 보낸 쪽 주소. 문지기 뒤에서는 연결 주소가 늘 문지기라서, 문지기가 적어 준
+/// X-Forwarded-For 의 마지막 값을 쓴다 (앞쪽 값은 보낸 쪽이 지어낼 수 있다).
+String clientIp(HttpRequest req) {
+  if (trustProxy) {
+    final forwarded = req.headers.value('x-forwarded-for')?.split(',').last.trim();
+    if (forwarded != null && forwarded.isNotEmpty) return forwarded;
+  }
+  return req.connectionInfo?.remoteAddress.address ?? '';
+}
+
 // ── 시도 횟수 제한 (서버 메모리에만 둔다. 서버를 다시 켜면 풀린다.)
 /// 열쇠 → 실패(또는 신청) 시각들. 창(window) 안의 것만 센다.
 final _attempts = <String, List<DateTime>>{};
@@ -290,9 +303,11 @@ Future<void> handle(
     if (path == '/api/login' && req.method == 'POST') {
       final body = await readJson(req);
       final login = body['login'];
-      final ip = req.connectionInfo?.remoteAddress.address ?? '';
+      final ip = clientIp(req);
       final who = login is String ? login.toLowerCase() : '';
+      final screen = body['screen'] is String ? body['screen'] as String : 'mobile';
       if (loginBlocked(ip, who)) {
+        await audit(req, 'login.fail', login: who, detail: '잠김 (여러 번 틀림) · $screen');
         json(res, 429, {'error': '로그인을 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요.'});
         return;
       }
@@ -303,10 +318,12 @@ Future<void> handle(
         final denied = await checkMemberLogin(login, body['password'], body['screen'] as String? ?? 'mobile');
         if (denied != null) {
           if (denied.$1 == 401) noteLoginFailure(ip, who);
+          await audit(req, 'login.fail', login: who, detail: '${denied.$1 == 401 ? '아이디 · 비밀번호 틀림' : denied.$2} · $screen');
           json(res, denied.$1, {'error': denied.$2});
           return;
         }
         clearLoginFailures(ip, who);
+        await audit(req, 'login.ok', login: login, detail: screen);
         startSession(req, login, cookie, member: true);
         return;
       }
@@ -339,6 +356,7 @@ Future<void> handle(
     final db = session.member ? mainDb! : dbs[session.login]!;
     if (path == '/api/logout' && req.method == 'POST') {
       sessions.remove(token);
+      if (session.member) await audit(req, 'logout', login: session.login);
       res.cookies.add(
         Cookie('byeoljari_new2', '')
           ..path = '/api/'
@@ -359,6 +377,10 @@ Future<void> handle(
       }
       if (path == '/api/users') {
         await handleUsers(req, session.login);
+        return;
+      }
+      if (path == '/api/me/password' && req.method == 'POST') {
+        await handleMyPassword(req, session.login, token);
         return;
       }
       if (path == '/api/state' && req.method == 'GET') {
@@ -389,6 +411,7 @@ Future<void> handle(
         final denied = checkStateChange(current[1], state, me: me.id, admin: me.admin);
         if (denied != null) {
           stderr.writeln('save denied: ${me.id}: $denied');
+          await audit(req, 'save.denied', login: me.id, detail: denied);
           json(res, 403, {'error': denied});
           return;
         }
@@ -414,6 +437,7 @@ Future<void> handle(
         if (saved % 20 == 0) {
           await db.execute(Sql.named('DELETE FROM byeoljari_new2.snapshot_history WHERE version < @keep'), parameters: {'keep': saved - historyKept});
         }
+        await audit(req, 'save.ok', login: me.id, detail: 'v$saved');
         json(res, 200, {'version': saved});
         return;
       }

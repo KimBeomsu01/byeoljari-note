@@ -33,28 +33,28 @@ export function openEntry(entryId) {
         const note = m.voidedAt ? `${m.voidReason ?? '잘못 잰 값'} · 무효` : `${diffWords(repo.diffOf(m))} · 평소 ${fmtC(repo.baselineBefore(m).value)}`;
         const color = m.voidedAt ? 'var(--g500)' : deviationColor(repo.sideOf(m));
         vital = `<div style="margin-top:14px;padding:14px;border-radius:20px;background:var(--g50);display:flex;align-items:baseline;gap:8px">
-          <span class="num" style="font-size:24px;line-height:1.33;font-weight:700;${m.voidedAt ? 'color:var(--g400);text-decoration:line-through' : ''}">${fmtC(m.value)}</span>
-          <span style="font-size:12px;line-height:1.5;font-weight:600;color:${color}">${esc(note)}</span></div>`;
+          <span class="num" style="font-size:var(--f24);line-height:1.33;font-weight:700;${m.voidedAt ? 'color:var(--g400);text-decoration:line-through' : ''}">${fmtC(m.value)}</span>
+          <span style="font-size:var(--f12);line-height:1.5;font-weight:600;color:${color}">${esc(note)}</span></div>`;
       }
       p.content.innerHTML = `
         <div class="card sh">
           <div class="row" style="flex-wrap:wrap;gap:6px 8px"><span class="tag blue">${esc(e.scope === 'facility' ? '전체' : (cls?.name ?? ''))}</span>
-            ${r ? `<span class="row" style="gap:6px">${residentCircle(r.id, 28)}<span style="font-size:16px;line-height:1.5;font-weight:700">${esc(r.name)}</span></span>` : ''}</div>
-          <div class="num" style="margin-top:10px;font-size:12px;line-height:1.5;color:var(--g500)">${esc(displayName(author))} · ${when(ms(e.createdAt))}${e.updatedAt ? ' · 수정됨' : ''}</div>
+            ${r ? `<span class="row" style="gap:6px">${residentCircle(r.id, 28)}<span style="font-size:var(--f16);line-height:1.5;font-weight:700">${esc(r.name)}</span></span>` : ''}</div>
+          <div class="num" style="margin-top:10px;font-size:var(--f12);line-height:1.5;color:var(--g500)">${esc(displayName(author))} · ${when(ms(e.createdAt))}${e.updatedAt ? ' · 수정됨' : ''}</div>
           ${vital}
-          ${e.title ? `<div style="margin-top:14px;font-size:20px;line-height:1.4;font-weight:700">${esc(e.title)}</div>` : ''}
-          ${e.body ? `<div style="margin-top:10px;font-size:15px;line-height:1.7;color:var(--g800);white-space:pre-wrap;word-break:break-word;user-select:text">${esc(e.body)}</div>` : ''}
-          ${e.photoCount > 0 ? `<div class="row" style="margin-top:10px;gap:4px;font-size:12px;color:var(--g500)">${icon('photo_outlined', 16)}사진 ${e.photoCount}장</div>` : ''}
-          ${e.task ? `<div class="row" style="margin-top:12px;gap:6px;font-size:12px;line-height:1.5;font-weight:600;color:var(--g700)"><span style="color:${e.task.done ? 'var(--blue)' : 'var(--g400)'}">${icon(e.task.done ? 'check_circle_rounded' : 'radio_button_unchecked_rounded', 18)}</span>${esc(e.task.done ? `${e.task.label} 완료${e.task.doneAt ? ` · ${hhmm(ms(e.task.doneAt))}` : ''}` : `할 일 · ${e.task.label}`)}</div>` : ''}
+          ${e.title ? `<div style="margin-top:14px;font-size:var(--f20);line-height:1.4;font-weight:700">${esc(e.title)}</div>` : ''}
+          ${e.body ? `<div style="margin-top:10px;font-size:var(--f15);line-height:1.7;color:var(--g800);white-space:pre-wrap;word-break:break-word;user-select:text">${esc(e.body)}</div>` : ''}
+          ${e.photoCount > 0 ? `<div class="row" style="margin-top:10px;gap:4px;font-size:var(--f12);color:var(--g500)">${icon('photo_outlined', 16)}사진 ${e.photoCount}장</div>` : ''}
+          ${e.task ? `<div class="row" style="margin-top:12px;gap:6px;font-size:var(--f12);line-height:1.5;font-weight:600;color:var(--g700)"><span style="color:${e.task.done ? 'var(--blue)' : 'var(--g400)'}">${icon(e.task.done ? 'check_circle_rounded' : 'radio_button_unchecked_rounded', 18)}</span>${esc(e.task.done ? `${e.task.label} 완료${e.task.doneAt ? ` · ${hhmm(ms(e.task.doneAt))}` : ''}` : `할 일 · ${e.task.label}`)}</div>` : ''}
           ${e.needsConfirm ? `<div style="margin-top:16px">${confirmBar(e)}</div>` : ''}
-          <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--g100)" class="row" aria-label="본 사람 ${repo.viewCount(e)}명"><span style="color:var(--g500)">${icon('visibility_outlined', 16)}</span><span style="margin-left:4px;font-size:12px;font-weight:600;color:var(--g600)">${repo.viewCount(e)}</span></div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--g100)" class="row" aria-label="본 사람 ${repo.viewCount(e)}명"><span style="color:var(--g500)">${icon('visibility_outlined', 16)}</span><span style="margin-left:4px;font-size:var(--f12);font-weight:600;color:var(--g600)">${repo.viewCount(e)}</span></div>
         </div>
-        ${(e.revisions ?? []).length ? `<div style="margin-top:12px;padding:0 4px;font-size:12px;color:var(--g500)">수정 ${e.revisions.length}번 · 마지막 ${when(ms(e.updatedAt ?? e.revisions[e.revisions.length - 1].editedAt))}</div>` : ''}
+        ${(e.revisions ?? []).length ? `<div style="margin-top:12px;padding:0 4px;font-size:var(--f12);color:var(--g500)">수정 ${e.revisions.length}번 · 마지막 ${when(ms(e.updatedAt ?? e.revisions[e.revisions.length - 1].editedAt))}</div>` : ''}
         ${canEdit ? `<div class="row" style="margin-top:20px;gap:10px"><button class="btn gray h52 press" style="flex:1" data-act="detail-edit" data-id="${esc(e.id)}">${icon('edit_outlined', 18)}<span>수정</span></button>
           <button class="btn outline h52 press" style="flex:1" data-act="detail-delete" data-id="${esc(e.id)}">${icon('delete_outline_rounded', 18)}<span>삭제</span></button></div>` : ''}
         ${canFix ? `<div class="row" style="margin-top:20px;gap:10px"><button class="btn gray h52 press" style="flex:1" data-act="detail-remeasure" data-rid="${esc(m.residentId)}">${icon('thermostat_rounded', 18)}<span>다시 재기</span></button>
           <button class="btn outline h52 press" style="flex:1" data-act="detail-void" data-mid="${esc(m.id)}">${icon('block_rounded', 18)}<span>잘못 잰 값</span></button></div>
-          <div style="margin-top:8px;text-align:center;font-size:12px;color:var(--g500)">체온 기록은 지우지 않고 "무효"로 남겨요.</div>` : ''}`;
+          <div style="margin-top:8px;text-align:center;font-size:var(--f12);color:var(--g500)">체온 기록은 지우지 않고 "무효"로 남겨요.</div>` : ''}`;
     },
   });
 }
@@ -76,7 +76,7 @@ export function editPost(entryId) {
     <div class="sheet-title">글 수정</div>
     ${hasTitle ? `<input class="input" style="margin-top:16px" data-f="title" value="${esc(e.title)}" placeholder="제목">` : ''}
     <textarea class="input" style="margin-top:${hasTitle ? 10 : 16}px" rows="5" data-f="body" placeholder="내용">${esc(e.body ?? '')}</textarea>
-    <div style="margin-top:8px;font-size:12px;line-height:1.5;color:var(--g500)">고치기 전 내용은 수정 이력으로 남아요.</div>
+    <div style="margin-top:8px;font-size:var(--f12);line-height:1.5;color:var(--g500)">고치기 전 내용은 수정 이력으로 남아요.</div>
     <button class="btn violet h52 full press" style="margin-top:16px" data-f="save">저장</button></div>`, {
     bind: (s) => {
       const body = s.el.querySelector('[data-f="body"]');
@@ -118,8 +118,8 @@ export function openMedGuide() {
       const blocks = g?.blocks ?? [];
       const canEdit = repo.canEditMedGuide(me);
       pg.content.innerHTML = `
-        ${g ? `<div style="padding:0 0 10px 4px;font-size:12px;color:var(--g500)">${esc(displayName(repo.staff(g.updatedBy)))} · ${when(ms(g.updatedAt))} 고침</div>` : ''}
-        ${!blocks.length ? `<div class="card" style="font-size:14px;line-height:1.6;color:var(--g500);white-space:pre-line">${canEdit ? '아직 작성된 복약 가이드가 없어요.\n아래 [블록 추가하기]로 글 · 사진 · PDF를 넣어 주세요.' : '아직 작성된 복약 가이드가 없어요.\n간호 선생님이 쓰면 여기에 보여요.'}</div>` : ''}
+        ${g ? `<div style="padding:0 0 10px 4px;font-size:var(--f12);color:var(--g500)">${esc(displayName(repo.staff(g.updatedBy)))} · ${when(ms(g.updatedAt))} 고침</div>` : ''}
+        ${!blocks.length ? `<div class="card" style="font-size:var(--f14);line-height:1.6;color:var(--g500);white-space:pre-line">${canEdit ? '아직 작성된 복약 가이드가 없어요.\n아래 [블록 추가하기]로 글 · 사진 · PDF를 넣어 주세요.' : '아직 작성된 복약 가이드가 없어요.\n간호 선생님이 쓰면 여기에 보여요.'}</div>` : ''}
         ${blocks.map((b) => `<div class="card mg-block" style="margin-bottom:12px" data-block="${esc(b.id)}">
           <div class="h">${icon(b.type === 'text' ? 'notes_rounded' : b.type === 'image' ? 'image_outlined' : 'picture_as_pdf_outlined', 16)}<span class="grow ell">${esc(b.type === 'text' ? '글' : b.type === 'image' ? '사진' : (b.name ?? 'PDF'))}</span>
             ${canEdit ? `<button class="ed" data-act="mg-menu" data-id="${esc(b.id)}" aria-label="편집">${icon('edit_outlined', 15)}편집</button>` : ''}</div>
@@ -127,7 +127,7 @@ export function openMedGuide() {
             : b.type === 'image' ? `<div class="im">${b.url ? `<img src="${esc(photoUrl(b.url))}" alt="" loading="lazy" decoding="async">` : ''}</div>`
             : `<div class="pdf" data-url="${esc(b.url ?? '')}"><div style="height:160px;display:flex;align-items:center"><div class="spin"></div></div></div>`}</div></div>`).join('')}
         ${canEdit ? `<button class="btn tonal h52 full press" style="margin-top:4px" data-act="mg-add" ${busy ? 'disabled' : ''}>${icon('add_rounded', 18)}<span>${busy ? '올리는 중…' : '블록 추가하기'}</span></button>`
-          : '<div style="margin-top:8px;text-align:center;font-size:12px;color:var(--g500)">복약 가이드는 간호 선생님과 관리자만 고칠 수 있어요.</div>'}`;
+          : '<div style="margin-top:8px;text-align:center;font-size:var(--f12);color:var(--g500)">복약 가이드는 간호 선생님과 관리자만 고칠 수 있어요.</div>'}`;
       for (const box of pg.content.querySelectorAll('.pdf[data-url]')) renderPdf(box, box.dataset.url);
     },
   });
@@ -147,8 +147,8 @@ export function openMedGuide() {
   };
   const editText = (initial) => new Promise((resolve) => {
     let done = false;
-    sheet(`<div style="padding:0 20px 20px"><div style="font-size:20px;font-weight:700">글</div>
-      <textarea class="input" style="margin-top:12px;font-size:15px;line-height:1.6" rows="6" placeholder="예: 아침 약은 식후 30분에 드려요.">${esc(initial)}</textarea>
+    sheet(`<div style="padding:0 20px 20px"><div style="font-size:var(--f20);font-weight:700">글</div>
+      <textarea class="input" style="margin-top:12px;font-size:var(--f15);line-height:1.6" rows="6" placeholder="예: 아침 약은 식후 30분에 드려요.">${esc(initial)}</textarea>
       <button class="btn violet h52 full press" style="margin-top:14px">저장</button></div>`, {
       onClose: () => { if (!done) resolve(null); },
       bind: (s) => {
@@ -250,9 +250,9 @@ async function renderPdf(box, url) {
       pdfCache.set(url, r);
     }
     box.innerHTML = r.pages.map((p) => `<img class="pdfp" src="${p}" alt="">`).join('') +
-      (r.total > r.pages.length ? `<div style="margin-top:8px;font-size:12px;color:var(--g500)">앞 ${r.pages.length}쪽만 보여요 (전체 ${r.total}쪽)</div>` : '');
+      (r.total > r.pages.length ? `<div style="margin-top:8px;font-size:var(--f12);color:var(--g500)">앞 ${r.pages.length}쪽만 보여요 (전체 ${r.total}쪽)</div>` : '');
   } catch {
-    box.innerHTML = '<div style="font-size:12px;color:var(--red)">PDF를 열지 못했어요.</div>';
+    box.innerHTML = '<div style="font-size:var(--f12);color:var(--red)">PDF를 열지 못했어요.</div>';
   }
 }
 
@@ -294,17 +294,17 @@ export function showNoticeCenter() {
     const repo = app.repo, me = app.me;
     const confirms = repo.pendingConfirmsFor(me);
     return `<div style="padding:0 20px 24px">
-      <div style="font-size:24px;font-weight:800">알림</div>
-      ${confirms.length ? `<div style="padding:24px 0 12px;font-size:20px;font-weight:800">확인해 주세요<span style="color:var(--g600)">  ${confirms.length}</span></div>
+      <div style="font-size:var(--f24);font-weight:800">알림</div>
+      ${confirms.length ? `<div style="padding:24px 0 12px;font-size:var(--f20);font-weight:800">확인해 주세요<span style="color:var(--g600)">  ${confirms.length}</span></div>
         ${confirms.map((e) => {
           const r = e.residentId ? repo.resident(e.residentId) : null;
           const cls = e.classId ? repo.classOf(e.classId) : null;
           return `<div style="margin-bottom:8px;background:#fff;border:1px solid var(--g200);border-radius:24px;padding:12px 12px 12px 16px;display:flex;align-items:center;gap:8px">
-            <div class="grow"><div style="font-size:14px;font-weight:800">${esc([cls?.name, r ? `${r.name} 별님` : null].filter(Boolean).join(' · '))}</div>
-              <div style="font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(e.body ?? '')}</div>
-              <div style="font-size:12px;color:var(--g600)">${esc(displayName(repo.staff(e.authorId)))} · ${hhmm(ms(e.createdAt))}</div></div>
+            <div class="grow"><div style="font-size:var(--f14);font-weight:800">${esc([cls?.name, r ? `${r.name} 별님` : null].filter(Boolean).join(' · '))}</div>
+              <div style="font-size:var(--f14);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(e.body ?? '')}</div>
+              <div style="font-size:var(--f12);color:var(--g600)">${esc(displayName(repo.staff(e.authorId)))} · ${hhmm(ms(e.createdAt))}</div></div>
             <span class="mark-wrap"><button class="fbtn" style="height:44px;padding:0 16px;border-radius:12px" data-act="notice-confirm" data-id="${esc(e.id)}">확인했어요</button><span class="mark">!</span></span></div>`;
-        }).join('')}` : '<div style="padding:24px 0;text-align:center;font-size:14px;color:var(--g600)">받은 알림이 없어요</div>'}</div>`;
+        }).join('')}` : '<div style="padding:24px 0;text-align:center;font-size:var(--f14);color:var(--g600)">받은 알림이 없어요</div>'}</div>`;
   };
   const s = sheet(draw(), { tall: true, onClose: () => app.renderers.delete(redraw) });
   s.el.style.background = 'var(--bg)';
@@ -317,11 +317,51 @@ export function showProfile() {
   const repo = app.repo, me = app.me;
   const s = repo.staff(me);
   sheet(`<div style="padding:0 20px 20px">
-    <div class="row"><span class="circle" style="width:44px;height:44px;background:var(--g900);color:#fff;font-size:14px;font-weight:700">${esc([...s.name][0] ?? '')}</span>
-      <div style="margin-left:12px"><div style="font-size:18px;font-weight:700">${esc(displayName(s))}</div><div style="font-size:12px;color:var(--g500)">${repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB'} · 버전 ${APP_VERSION}</div></div></div>
-    <button class="btn outline h44 full press" style="margin-top:24px" data-act="logout">${icon('logout_rounded', 18)}<span>로그아웃</span></button>
-    <div style="margin-top:16px;text-align:center;font-size:12px;color:var(--g500)">예전 화면(Flutter)은 주소 끝의 /m 을 빼고 열어요.</div></div>`, {
-    bind: (sh) => sh.el.addEventListener('click', (e) => { if (e.target.closest('[data-act="logout"]')) sh.close(); }, true),
+    <div class="row"><span class="circle" style="width:44px;height:44px;background:var(--g900);color:#fff;font-size:var(--f14);font-weight:700">${esc([...s.name][0] ?? '')}</span>
+      <div style="margin-left:12px"><div style="font-size:var(--f18);font-weight:700">${esc(displayName(s))}</div><div style="font-size:var(--f12);color:var(--g500)">${repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB'} · 버전 ${APP_VERSION}</div></div></div>
+    ${app.store.member && me !== 'admin' ? `<button class="btn outline h44 full press" style="margin-top:24px" data-p="password">${icon('lock_outline_rounded', 18)}<span>비밀번호 바꾸기</span></button>` : ''}
+    <button class="btn outline h44 full press" style="margin-top:${app.store.member && me !== 'admin' ? 10 : 24}px" data-act="logout">${icon('logout_rounded', 18)}<span>로그아웃</span></button>
+    <div style="margin-top:16px;text-align:center;font-size:var(--f12);color:var(--g500)">예전 화면(Flutter)은 주소 끝의 /m 을 빼고 열어요.</div></div>`, {
+    bind: (sh) => sh.el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act="logout"]')) sh.close();
+      if (e.target.closest('[data-p="password"]')) { sh.close(); showPasswordChange(); }
+    }, true),
+  });
+}
+
+/// 내 비밀번호 바꾸기: 지금 비밀번호 · 새 비밀번호 · 한 번 더. 바꾸면 다른 기기의 로그인은 끊긴다.
+export function showPasswordChange() {
+  const field = (name, label, auto) => `<label class="field" style="margin-top:10px">${icon('lock_outline_rounded', 20)}<input name="${name}" type="password" autocomplete="${auto}" placeholder="${label}" aria-label="${label}"></label>`;
+  return customDialog(`
+    <div style="font-size:var(--f18);line-height:1.4;font-weight:700">비밀번호 바꾸기</div>
+    <div style="margin-top:4px;font-size:var(--f13);line-height:1.5;color:var(--g600)">바꾸면 다른 기기에서는 다시 로그인해야 해요.</div>
+    <form style="margin-top:10px" novalidate>
+      ${field('current', '지금 비밀번호', 'current-password')}
+      ${field('next', '새 비밀번호 (8자 이상)', 'new-password')}
+      ${field('next2', '새 비밀번호 한 번 더', 'new-password')}
+      <div class="err" role="alert" style="min-height:20px;margin-top:8px;color:var(--red);font-size:var(--f13);font-weight:600"></div>
+      <div class="row" style="margin-top:8px;gap:10px"><button type="button" class="btn gray h52 press" style="flex:1" data-x>취소</button><button type="submit" class="btn violet h52 press" style="flex:2">바꾸기</button></div>
+    </form>`,
+  (el, close) => {
+    const form = el.querySelector('form'), err = el.querySelector('.err'), submit = form.querySelector('[type=submit]');
+    el.querySelector('[data-x]').addEventListener('click', () => close(false));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const current = form.current.value, next = form.next.value, next2 = form.next2.value;
+      const fail = (t) => { err.textContent = t; };
+      if (!current) return fail('지금 비밀번호를 적어 주세요.');
+      if (next.length < 8) return fail('새 비밀번호는 8자 이상으로 적어 주세요.');
+      if (next !== next2) return fail('새 비밀번호 두 칸이 서로 달라요.');
+      submit.disabled = true;
+      try {
+        await request('me/password', 'POST', { current, password: next });
+        close(true);
+        toast('비밀번호를 바꿨어요');
+      } catch (x) {
+        fail(x.message ?? '바꾸지 못했어요. 다시 해 주세요.');
+        submit.disabled = false;
+      }
+    });
   });
 }
 
@@ -337,7 +377,7 @@ export function showWriteSheet({ classId = null, residentId = null } = {}) {
     const r = app.repo;
     const classes = r.classes.filter((c) => r.myClasses(me).has(c.id));
     const residents = r.residentsOf(st.classId);
-    return `<div class="row" style="padding:0 8px 4px 20px"><div class="grow" style="font-size:20px;line-height:1.4;font-weight:700;letter-spacing:-0.5px">기록하기</div>
+    return `<div class="row" style="padding:0 8px 4px 20px"><div class="grow" style="font-size:var(--f20);line-height:1.4;font-weight:700;letter-spacing:-0.5px">기록하기</div>
         <button class="iconbtn" data-w="close" aria-label="닫기" style="width:48px;height:48px">${icon('close_rounded', 24)}</button></div>
       <div style="padding:8px 20px 16px">
         <div class="chips">${KINDS.map((k) => `<button class="chip ${st.kind === k ? 'on' : ''}" data-w="kind" data-v="${esc(k)}">${esc(k)}</button>`).join('')}</div>
@@ -347,8 +387,8 @@ export function showWriteSheet({ classId = null, residentId = null } = {}) {
         <div class="chips">${residents.map((x) => `<button class="chip ${x.id === st.residentId ? 'on' : ''}" data-w="res" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
         <div class="lbl" style="margin-top:20px">내용</div>
         <textarea class="input" rows="3" data-w="body" style="line-height:1.5;min-height:84px"></textarea>
-        ${st.kind === '확인해 주세요' ? '<div style="margin-top:10px;font-size:12px;line-height:1.4;color:var(--g500)">같은 반 담당 선생님 알림에 떠요. 글에 [확인했어요]가 생겨요.</div>' : ''}
-        ${st.error ? `<div class="row" style="margin-top:8px;gap:4px;color:var(--red);font-size:13px;font-weight:600">${icon('error_outline_rounded', 16)}${esc(st.error)}</div>` : ''}
+        ${st.kind === '확인해 주세요' ? '<div style="margin-top:10px;font-size:var(--f12);line-height:1.4;color:var(--g500)">같은 반 담당 선생님 알림에 떠요. 글에 [확인했어요]가 생겨요.</div>' : ''}
+        ${st.error ? `<div class="row" style="margin-top:8px;gap:4px;color:var(--red);font-size:var(--f13);font-weight:600">${icon('error_outline_rounded', 16)}${esc(st.error)}</div>` : ''}
       </div>
       <div style="border-top:1px solid var(--g100);padding:12px 20px"><button class="btn violet h52 full press" data-w="save">저장하기</button></div>`;
   };
@@ -392,7 +432,7 @@ export function showResidentWrite(residentId) {
     <div class="sheet-title">${esc(r.name)} 기록 남기기</div><div class="sheet-sub" style="margin-top:2px">${esc(cls.name)} · 내 이름으로 남겨요</div>
     <div class="chips" style="margin-top:16px">${KINDS.map((k) => `<button class="chip ${k === kind ? 'on' : ''}" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>
     <textarea class="input" style="margin-top:12px;line-height:1.6" rows="4" maxlength="500" placeholder="${esc(hint())}"></textarea>
-    <div style="text-align:right;font-size:12px;color:var(--g500);margin-top:4px" class="cnt num">0/500</div>
+    <div style="text-align:right;font-size:var(--f12);color:var(--g500);margin-top:4px" class="cnt num">0/500</div>
     <button class="btn violet h52 full press" style="margin-top:8px" disabled>${icon('edit_rounded', 18)}<span>기록 남기기</span></button></div>`, {
     bind: (s) => {
       const ta = s.el.querySelector('textarea'), btn = s.el.querySelector('.btn'), cnt = s.el.querySelector('.cnt');
@@ -425,9 +465,9 @@ export function showFilterSheet(kind, period, onChange) {
   let k = kind, p = period;
   const draw = () => `<div style="padding:0 20px 20px">
     <div class="sheet-title">기록 거르기</div>
-    <div style="margin-top:16px;font-size:13px;line-height:1.5;font-weight:700;color:var(--g600)">종류</div>
+    <div style="margin-top:16px;font-size:var(--f13);line-height:1.5;font-weight:700;color:var(--g600)">종류</div>
     <div class="chips" style="margin-top:8px">${KIND_F.map(([v, l]) => `<button class="chip ${k === v ? 'on' : ''}" data-k="${v}">${l}</button>`).join('')}</div>
-    <div style="margin-top:16px;font-size:13px;line-height:1.5;font-weight:700;color:var(--g600)">기간</div>
+    <div style="margin-top:16px;font-size:var(--f13);line-height:1.5;font-weight:700;color:var(--g600)">기간</div>
     <div class="chips" style="margin-top:8px">${PERIOD_F.map(([v, l]) => `<button class="chip ${p === v ? 'on' : ''}" data-p="${v}">${l}</button>`).join('')}</div>
     <div class="row" style="margin-top:20px;gap:8px"><button class="btn outline h48 press" style="flex:1" data-r ${k === 'all' && p === 'all' ? 'disabled' : ''}>처음으로</button><button class="btn dark h48 press" style="flex:1" data-c>닫기</button></div></div>`;
   sheet(draw(), {
@@ -452,12 +492,12 @@ export function nurseCallDialog(residentId) {
   const latest = repo.latestOf(residentId);
   const picked = new Set();
   return customDialog(`
-    <div style="font-size:18px;line-height:1.4;font-weight:700">간호 선생님을 호출할까요?</div>
-    <div style="margin-top:4px;font-size:13px;line-height:1.5;color:var(--g600)">${esc(repo.classOf(r.classId).name)} ${esc(r.name)} 별님${latest ? ` · 최근 체온 ${fmtTemp(latest.value)}° (${hhmm(ms(latest.measuredAt))})` : ''}</div>
-    <div style="margin-top:20px;font-size:14px;line-height:1.5;font-weight:700">무슨 일인가요? (선택)</div>
+    <div style="font-size:var(--f18);line-height:1.4;font-weight:700">간호 선생님을 호출할까요?</div>
+    <div style="margin-top:4px;font-size:var(--f13);line-height:1.5;color:var(--g600)">${esc(repo.classOf(r.classId).name)} ${esc(r.name)} 별님${latest ? ` · 최근 체온 ${fmtTemp(latest.value)}° (${hhmm(ms(latest.measuredAt))})` : ''}</div>
+    <div style="margin-top:20px;font-size:var(--f14);line-height:1.5;font-weight:700">무슨 일인가요? (선택)</div>
     <div class="chips" style="margin-top:10px">${REASONS.map((x) => `<button class="chip" data-r="${esc(x)}">${esc(x)}</button>`).join('')}</div>
     <textarea class="input" style="margin-top:16px" rows="2" placeholder="자세한 내용 (선택)"></textarea>
-    <div class="row" style="margin-top:12px;align-items:flex-start;gap:6px;font-size:12px;line-height:1.5;color:var(--g500)">${icon('info_outline_rounded', 16)}<span>[호출하기]를 누르면 의료 호출함(간호사)에 바로 알림이 가고, 별님카드에 호출 기록이 남아요. 잘못 눌렀으면 버튼을 다시 눌러 취소할 수 있어요.</span></div>
+    <div class="row" style="margin-top:12px;align-items:flex-start;gap:6px;font-size:var(--f12);line-height:1.5;color:var(--g500)">${icon('info_outline_rounded', 16)}<span>[호출하기]를 누르면 의료 호출함(간호사)에 바로 알림이 가고, 별님카드에 호출 기록이 남아요. 잘못 눌렀으면 버튼을 다시 눌러 취소할 수 있어요.</span></div>
     <div class="row" style="margin-top:20px;gap:10px"><button class="btn gray h52 press" style="flex:1" data-x>취소</button><button class="btn danger h52 press" style="flex:2" data-send>${icon('notifications_active_rounded', 18)}<span>호출하기</span></button></div>`,
   (el, close) => {
     el.addEventListener('click', (e) => {
@@ -503,15 +543,15 @@ export function openPhotoViewer(residentId) {
     const canUpload = repo.canUploadPhoto(me, r.id);
     el.innerHTML = `
       ${photos.length ? `<div class="pages">${photos.map((p) => `<div class="pg"><img src="${esc(photoUrl(p.url))}" alt=""></div>`).join('')}</div>`
-        : `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="width:120px;height:120px;border-radius:40px;background:rgba(255,255,255,0.1);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;color:#fff">${esc(r.name.length >= 3 ? r.name.slice(-2) : r.name)}</div><div style="margin-top:16px;font-size:14px;font-weight:600;color:rgba(255,255,255,0.7)">아직 올린 프로필 사진이 없어요</div></div>`}
+        : `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="width:120px;height:120px;border-radius:40px;background:rgba(255,255,255,0.1);display:flex;align-items:center;justify-content:center;font-size:var(--f32);font-weight:700;color:#fff">${esc(r.name.length >= 3 ? r.name.slice(-2) : r.name)}</div><div style="margin-top:16px;font-size:var(--f14);font-weight:600;color:rgba(255,255,255,0.7)">아직 올린 프로필 사진이 없어요</div></div>`}
       <div class="shade top"><button class="iconbtn" style="color:#fff;width:48px;height:48px" data-v="close" aria-label="닫기">${icon('close_rounded', 26)}</button>
-        <div class="grow ell" style="font-size:16px;font-weight:700">${esc(r.name)} 프로필</div>${photos.length > 1 ? `<span class="num" style="font-size:13px;font-weight:600;color:rgba(255,255,255,0.7)">${index + 1} / ${photos.length}</span>` : ''}</div>
+        <div class="grow ell" style="font-size:var(--f16);font-weight:700">${esc(r.name)} 프로필</div>${photos.length > 1 ? `<span class="num" style="font-size:var(--f13);font-weight:600;color:rgba(255,255,255,0.7)">${index + 1} / ${photos.length}</span>` : ''}</div>
       <div class="shade bot">
-        ${cur ? `<div class="row" style="gap:8px">${index === 0 ? '<span style="padding:2px 8px;border-radius:9999px;background:var(--violet);font-size:11px;font-weight:700">지금 프로필</span>' : ''}<span class="num" style="font-size:14px;font-weight:700">${dateDots(ms(cur.uploadedAt))}</span></div>
-          <div style="margin-top:2px;font-size:13px;color:rgba(255,255,255,0.7)">${esc(displayName(repo.staff(cur.uploadedBy)))}이 올렸어요</div>` : ''}
+        ${cur ? `<div class="row" style="gap:8px">${index === 0 ? '<span style="padding:2px 8px;border-radius:9999px;background:var(--violet);font-size:var(--f11);font-weight:700">지금 프로필</span>' : ''}<span class="num" style="font-size:var(--f14);font-weight:700">${dateDots(ms(cur.uploadedAt))}</span></div>
+          <div style="margin-top:2px;font-size:var(--f13);color:rgba(255,255,255,0.7)">${esc(displayName(repo.staff(cur.uploadedBy)))}이 올렸어요</div>` : ''}
         <div style="height:16px"></div>
         ${canUpload ? `<button class="btn full h52" style="background:#fff;color:var(--g900);font-weight:700" data-v="upload" ${uploading ? 'disabled' : ''}>${icon('photo_camera_outlined', 20)}<span>${uploading ? '올리는 중…' : '사진 올리기'}</span></button>`
-          : `<div class="row" style="gap:6px;font-size:12px;color:rgba(255,255,255,0.54)">${icon('lock_outline_rounded', 16)}<span>프로필 사진은 ${esc(repo.classOf(r.classId).name)} 담당 선생님만 올릴 수 있어요</span></div>`}
+          : `<div class="row" style="gap:6px;font-size:var(--f12);color:rgba(255,255,255,0.54)">${icon('lock_outline_rounded', 16)}<span>프로필 사진은 ${esc(repo.classOf(r.classId).name)} 담당 선생님만 올릴 수 있어요</span></div>`}
       </div>`;
     const pagesEl = el.querySelector('.pages');
     if (pagesEl) {

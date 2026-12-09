@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ds.dart';
+import '../../core/font_scale.dart';
 import '../../core/judgment.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
@@ -211,6 +212,7 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
 
   void _dialUp() {
     _dDown = null;
+    _rotating = false;
     _cancelPress();
   }
 
@@ -492,6 +494,9 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
     final blocked = _blockReason(v);
     final noPermission = v.cls != null && !v.canMeasure;
     final rec = size * 148 / 240;
+    // 링을 손으로 돌리는 동안에는 띠가 손을 바로 따라간다 (움직임 효과를 켜 두면 늦게 따라오다 확 움직인다).
+    // −/+ · 빠른 선택처럼 값이 한 번에 바뀔 때만 0.3초 동안 부드럽게.
+    final arcDuration = _rotating ? Duration.zero : const Duration(milliseconds: 300);
 
     final dial = Semantics(
       container: true,
@@ -519,11 +524,11 @@ class _QuickTempScreenState extends ConsumerState<QuickTempScreen> with SingleTi
               Positioned.fill(
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: frac),
-                  duration: const Duration(milliseconds: 300),
+                  duration: arcDuration,
                   curve: const Cubic(0.4, 0, 0.2, 1),
                   builder: (context, f, _) => TweenAnimationBuilder<Color?>(
                     tween: ColorTween(end: tone.arc),
-                    duration: const Duration(milliseconds: 300),
+                    duration: arcDuration,
                     builder: (context, color, _) => CustomPaint(painter: _ArcPainter(frac: f, color: color ?? tone.arc)),
                   ),
                 ),
@@ -662,17 +667,21 @@ class _ClassButton extends StatelessWidget {
               color: focus ? Ds.gray900 : (on ? Ds.gray100 : Colors.transparent),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
-              name,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: T.bodyLg,
-                height: 1.5,
-                letterSpacing: -0.4,
-                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                color: focus ? Colors.white : (on ? Ds.gray900 : Ds.gray500),
+            // 반 이름 칸은 폭이 정해져 있다: 18까지만 커진다.
+            child: FontCap(
+              max: 18,
+              child: Text(
+                name,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: T.bodyLg,
+                  height: 1.5,
+                  letterSpacing: -0.4,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  color: focus ? Colors.white : (on ? Ds.gray900 : Ds.gray500),
+                ),
               ),
             ),
           ),

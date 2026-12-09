@@ -229,7 +229,7 @@ class _HeaderState extends ConsumerState<_Header> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.apartment_rounded, size: 16, color: Ds.gray700),
             const SizedBox(width: 4),
-            const Text('울산 혜진원 장애인거주시설', style: TextStyle(fontSize: T.label, fontWeight: FontWeight.w700)),
+            const Text('혜진원', style: TextStyle(fontSize: T.label, fontWeight: FontWeight.w700)),
             if (repo.isDev) ...[const SizedBox(width: 8), const ExampleTag()],
           ]),
         ),
