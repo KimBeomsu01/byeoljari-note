@@ -12,6 +12,7 @@ import '../../core/providers.dart';
 import '../../core/repository.dart';
 import '../../core/theme.dart';
 import '../pc/pc_calls_common.dart';
+import '../pc/pc_shell.dart';
 import 'm_regmed_camera.dart';
 import 'pc_regmed_detail.dart';
 import 'pc_regmed_dialogs.dart';
@@ -159,6 +160,13 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
         final birth = read.birth6.length == 6
             ? ' · ${read.birth6.substring(0, 2)}.${read.birth6.substring(2, 4)}.${read.birth6.substring(4)}생'
             : '';
+        // 이름은 읽었는데 그 이름의 별님이 없다: 고르게 하지 않고, 등록되어 있지 않다고 알린다.
+        if (wanted.isNotEmpty && !sameName) {
+          final go = await regConfirm(context, '${read.name.trim()} 님은 별님으로 등록되어 있지 않아요',
+              body: '별님 관리에서 먼저 등록한 뒤 처방전을 다시 올려 주세요.', ok: '등록하러 가기');
+          if (go && mounted) ref.read(pcPageProvider.notifier).go(PcPage.residents);
+          return;
+        }
         resident = await showRegPickDialog(
           context,
           title: found.sameNameAndBirth ? '이름과 생년월일이 같은 별님이 있어요' : (sameName ? '이름이 같은 별님이 있어요' : '별님을 골라 주세요'),

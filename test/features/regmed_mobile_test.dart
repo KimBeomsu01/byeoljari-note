@@ -409,17 +409,33 @@ void main() {
     expect(find.byKey(const Key('regmed-view-photo')), findsOneWidget);
   });
 
-  testWidgets('처방전 올리기: 이름이 맞는 별님이 없으면 고르게 한다. 올리면 예약은 풀리고 병원 이름이 옮겨진다', (tester) async {
+  testWidgets('처방전 올리기: 읽은 이름의 별님이 없으면 등록되어 있지 않다고 알리고 그만둔다', (tester) async {
     final h = await pumpApp(tester,
         seed: mockData,
         read: () => const RxRead(photoUrl: '/api/photo/p2', ai: true, name: '없는이름', issued: '2026-12-15', drugs: [(name: '약', days: 30)]));
+    final before = h.store.docs.length;
+    await openList(tester);
+    await tapKey(tester, 'regmed-upload');
+    await tapKey(tester, 'regmed-src-camera');
+    await tapKey(tester, 'regmed-preview-ok');
+    expect(find.text('없는이름 님은 별님으로 등록되어 있지 않아요'), findsOneWidget);
+    expect(find.text('별님을 골라 주세요'), findsNothing);
+    await tapKey(tester, 'regmed-unknown-ok');
+    expect(find.byType(RegMedListScreen), findsOneWidget);
+    expect(h.store.docs.length, before);
+  });
+
+  testWidgets('처방전 올리기: 이름을 읽지 못하면 고르게 한다. 올리면 예약은 풀리고 병원 이름이 옮겨진다', (tester) async {
+    final h = await pumpApp(tester,
+        seed: mockData,
+        read: () => const RxRead(photoUrl: '/api/photo/p2', ai: true, name: '', issued: '2026-12-15', drugs: [(name: '약', days: 30)]));
     final r = h.res(1); // 예약이 있는 별님
     await openList(tester);
     await tapKey(tester, 'regmed-upload');
     await tapKey(tester, 'regmed-src-camera');
     await tapKey(tester, 'regmed-preview-ok');
     expect(find.text('별님을 골라 주세요'), findsOneWidget);
-    expect(find.text('처방전 이름: 없는이름'), findsOneWidget);
+    expect(find.text('처방전에서 이름을 읽지 못했어요.'), findsOneWidget);
     // 고르기 전에는 [확인]이 눌리지 않는다.
     await tapKey(tester, 'regmed-pick-ok');
     expect(find.text('별님을 골라 주세요'), findsOneWidget);
@@ -492,7 +508,7 @@ void main() {
               final done = store.activeOf(r[0].id).firstWhere((x) => x.name.startsWith('암로'));
               await store.markDone(done.copyWith(name: '아주아주긴이름의약품정 1000mg 서방형 필름코팅정'), by: nurse, residentName: r[0].name);
             },
-            read: () => const RxRead(photoUrl: '/api/photo/p9', ai: true, name: '없는이름', issued: '2026-11-22', drugs: [(name: '약', days: 28), (name: '약', days: 365)]));
+            read: () => const RxRead(photoUrl: '/api/photo/p9', ai: true, name: '', issued: '2026-11-22', drugs: [(name: '약', days: 28), (name: '약', days: 365)]));
 
         await openList(tester);
         // 정기약 화면: 약 줄 · 새 줄 · 완료한 약 · 다음 예약

@@ -396,6 +396,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('읽은 이름의 별님이 없으면 등록되어 있지 않다고 알리고, [등록하러 가기]는 별님 관리로 간다', (tester) async {
+    final mem = RegMedApi.memory();
+    final api = RegMedApi(
+      load: mem.load,
+      save: mem.save,
+      read: (mime, Uint8List bytes) async =>
+          const RxRead(photoUrl: '/api/photo/p9', ai: true, name: '없는이름', birth6: '', issued: '2026-12-15', drugs: [(name: '약', days: 30)]),
+    );
+    await pumpPage(tester, api: api);
+    final before = store.docs.length;
+    container.read(pcPageProvider.notifier).go(PcPage.regMeds);
+    await tap(tester, key('regmed-upload'));
+    expect(find.text('없는이름 님은 별님으로 등록되어 있지 않아요'), findsOneWidget);
+    expect(find.text('별님을 골라 주세요'), findsNothing);
+    await tester.tap(find.text('등록하러 가기'));
+    await tester.pumpAndSettle();
+    expect(container.read(pcPageProvider), PcPage.residents);
+    expect(store.docs.length, before);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('처방전을 읽지 못하면 까닭을 보여 주고, 별님을 골라 직접 적는다', (tester) async {
     await pumpPage(tester); // 메모리 저장은 처방전을 읽지 못한다
     final d = rid('이도담');

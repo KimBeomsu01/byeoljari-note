@@ -63,6 +63,18 @@ Future<void> _applyRead(BuildContext context, WidgetRef ref, RxRead read) async 
       String clean(String s) => s.replaceAll(RegExp(r'\s'), '');
       final sameName = clean(read.name).isNotEmpty && m.candidates.every((r) => clean(r.name) == clean(read.name));
       final birth = m.sameNameAndBirth ? m.candidates.first.birthDate : null;
+      // 이름은 읽었는데 그 이름의 별님이 없다: 고르게 하지 않고, 등록되어 있지 않다고 알린다.
+      if (clean(read.name).isNotEmpty && !sameName) {
+        await showDialog<void>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: Text('${read.name.trim()} 님은 별님으로 등록되어 있지 않아요'),
+            content: const Text('별님 등록은 PC 관리자 페이지에서 할 수 있어요. 등록한 뒤 처방전을 다시 올려 주세요.'),
+            actions: [FilledButton(key: const Key('regmed-unknown-ok'), onPressed: () => Navigator.pop(d), child: const Text('확인'))],
+          ),
+        );
+        return;
+      }
       who = await showRegResidentPicker(
         context,
         title: m.sameNameAndBirth

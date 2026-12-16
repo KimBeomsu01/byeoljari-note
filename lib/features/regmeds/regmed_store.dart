@@ -417,7 +417,7 @@ class RegMedStore extends ChangeNotifier {
   Map<String, RegPlan> get plans => _plans;
   DateTime get today => dayOf(_now());
 
-  String _id(String prefix) => '${prefix}_${_now().millisecondsSinceEpoch.toRadixString(36)}${_random.nextInt(1 << 32).toRadixString(36)}';
+  String _id(String prefix) => '${prefix}_${_now().millisecondsSinceEpoch.toRadixString(36)}${_random.nextInt(0x7fffffff).toRadixString(36)}';
 
   /// 서버에서 불러온다. 안 되면 [loadError] 에 까닭이 남는다.
   Future<void> load() async {

@@ -296,7 +296,11 @@ async function afterRead(read) {
     const m = matchResident(all, name, birth6);
     const birth = /^\d{6}$/.test(birth6) ? `${birth6.slice(0, 2)}.${birth6.slice(2, 4)}.${birth6.slice(4)}생` : '';
     if (m.match) rid = m.match.id;
-    else if (m.candidates === all) rid = await pickResident({ title: '별님을 골라 주세요', sub: name ? `처방전 이름: ${name}${birth ? ' · ' + birth : ''}` : '처방전에서 이름을 읽지 못했어요.', list: all });
+    else if (m.candidates === all && name) {
+      // 이름은 읽었는데 그 이름의 별님이 없다: 고르게 하지 않고, 등록되어 있지 않다고 알린다
+      await dialog({ title: `${name} 님은 별님으로 등록되어 있지 않아요`, body: '별님 등록은 PC 관리자 페이지에서 할 수 있어요. 등록한 뒤 처방전을 다시 올려 주세요.', actions: [{ label: '확인', value: true, primary: true }] });
+      return;
+    } else if (m.candidates === all) rid = await pickResident({ title: '별님을 골라 주세요', sub: name ? `처방전 이름: ${name}${birth ? ' · ' + birth : ''}` : '처방전에서 이름을 읽지 못했어요.', list: all });
     else rid = await pickResident({ title: m.sameNameAndBirth ? '이름과 생년월일이 같은 별님이 있어요' : '이름이 같은 별님이 있어요', sub: [name, birth].filter(Boolean).join(' · '), list: m.candidates });
     issued = isYmd(read.issued) ? read.issued : today;
     drugs = (Array.isArray(read.drugs) ? read.drugs : []).filter((d) => d && typeof d === 'object')
