@@ -94,17 +94,55 @@ void main() {
     expect(store.rowOf('kim')!.refLeft, 30);
   });
 
-  test('다른 화면에서 먼저 저장했으면 알려 주고 다시 불러온다', () async {
-    final api = RegMedApi.memory();
-    final a = RegMedStore(api, now: () => today), b = RegMedStore(api, now: () => today);
-    await a.load();
-    await b.load();
-    expect((await a.applyPrescription(residentId: 'r', issuedOn: '2026-12-16', photoUrl: null, drugs: [(name: 'A', days: 30)], by: 'n', residentName: 'r')).error,
-        isNull);
-    final denied = await b.setPlan('r', date: '2026-12-20', hospital: '', by: 'n', residentName: 'r');
-    expect(denied, contains('먼저 저장'));
-    expect(b.activeOf('r').length, 1); // 다시 불러와서 남의 저장이 보인다
-    expect(b.plans, isEmpty);
+  group('두 기기가 함께 고칠 때', () {
+    late RegMedStore a, b;
+    Future<String?> rxOf(RegMedStore s, String rid, String name) async =>
+        (await s.applyPrescription(residentId: rid, issuedOn: '2026-12-16', photoUrl: null, drugs: [(name: name, days: 30)], by: 'n', residentName: rid)).error;
+    setUp(() async {
+      final api = RegMedApi.memory();
+      a = RegMedStore(api, now: () => today);
+      b = RegMedStore(api, now: () => today);
+      await a.load();
+      await b.load();
+    });
+
+    test('서로 다른 별님의 처방전은 둘 다 들어간다', () async {
+      expect(await rxOf(a, 'r1', 'A'), isNull);
+      expect(await rxOf(b, 'r2', 'B'), isNull); // 옛 자료를 들고 있었지만 새로 받아 얹는다
+      expect([b.activeOf('r1').single.name, b.activeOf('r2').single.name], ['A', 'B']);
+      await a.load();
+      expect([a.activeOf('r1').length, a.activeOf('r2').length, a.docs.length], [1, 1, 2]);
+    });
+
+    test('같은 별님의 처방전을 둘이 올려도 둘 다 들어간다', () async {
+      expect(await rxOf(a, 'r1', 'A'), isNull);
+      expect(await rxOf(b, 'r1', 'B'), isNull);
+      expect(b.activeOf('r1').map((x) => x.name).toSet(), {'A', 'B'});
+      expect(b.docsOf('r1').length, 2);
+    });
+
+    test('다른 별님을 고친 것은 그대로 얹는다 (예약 · 완료)', () async {
+      expect(await rxOf(a, 'r1', 'A'), isNull);
+      await b.load();
+      expect(await rxOf(a, 'r2', 'B'), isNull); // b 는 이것을 아직 모른다
+      expect(await b.setPlan('r1', date: '2026-12-20', hospital: '', by: 'n', residentName: 'r1'), isNull);
+      expect(b.plans['r1']!.date, '2026-12-20');
+      expect(b.activeOf('r2').single.name, 'B');
+      expect(await rxOf(a, 'r3', 'C'), isNull); // a 는 새로 받아 얹는다
+      expect(await b.markDone(b.activeOf('r1').single, by: 'n', residentName: 'r1'), isNull);
+      await a.load();
+      expect([a.activeOf('r1').length, a.activeOf('r2').length, a.activeOf('r3').length, a.plans['r1']!.date], [0, 1, 1, '2026-12-20']);
+    });
+
+    test('같은 별님을 그 사이 다른 사람이 고쳤으면 얹지 않고 알린다', () async {
+      expect(await rxOf(a, 'r1', 'A'), isNull);
+      final denied = await b.setPlan('r1', date: '2026-12-20', hospital: '', by: 'n', residentName: 'r1');
+      expect(denied, contains('같은 별님'));
+      expect(b.activeOf('r1').length, 1); // 다시 불러와서 남의 저장이 보인다
+      expect(b.plans, isEmpty);
+      // 확인한 뒤 다시 하면 된다
+      expect(await b.setPlan('r1', date: '2026-12-20', hospital: '', by: 'n', residentName: 'r1'), isNull);
+    });
   });
 
   group('별님 찾기', () {

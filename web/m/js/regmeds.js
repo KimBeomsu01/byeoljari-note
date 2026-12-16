@@ -165,6 +165,32 @@ const CONNECT = '서버에 연결하지 못했어요. 다시 해 주세요.';
 
 /// 정기약 자료. 화면은 이것을 읽고, 고칠 때는 [edit] 이나 아래 함수를 부른다.
 /// request(path, method, body): 서버 요청 (store.js 의 request). 안 되면 status · message 가 있는 오류를 던진다.
+// 칸 순서와 상관없이 같은 글이 되게 (서버는 칸 순서를 바꿔서 돌려준다)
+function stable(v) {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+const byId = (a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+/// 한 별님의 정기약 (약 · 처방전 · 예약) 을 견줄 수 있는 글로.
+export function sliceOf(data, residentId) {
+  return stable([
+    data.items.filter((x) => x.residentId === residentId).sort(byId),
+    data.docs.filter((d) => d.residentId === residentId).sort(byId),
+    data.plans[residentId] ?? null,
+  ]);
+}
+/// 두 자료 사이에 정기약이 달라진 별님들.
+export function changedResidents(a, b) {
+  const all = new Set();
+  for (const s of [a, b]) {
+    for (const x of s.items) all.add(x.residentId);
+    for (const d of s.docs) all.add(d.residentId);
+    for (const k of Object.keys(s.plans)) all.add(k);
+  }
+  return [...all].filter((r) => sliceOf(a, r) !== sliceOf(b, r));
+}
+
 export class RegStore {
   constructor({ request, onChange, now } = {}) {
     this._request = request;
@@ -231,26 +257,40 @@ export class RegStore {
   edit(note, change, { retry = false } = {}) {
     return this._run(() => this._edit(note, change, retry));
   }
+  // 다른 기기가 먼저 저장했으면(409) 새 자료를 받아 그 위에 change 를 다시 얹어 저장한다.
+  // 다만 내가 고치려던 별님의 정기약을 그 사이 다른 사람이 바꿨으면 얹지 않고 알린다
+  // (retry: 처방전 올리기처럼 더하기만 하는 일은 그래도 얹는다).
   async _edit(note, change, retry) {
-    const old = this.data;
-    const draft = { ...old, items: [...old.items], docs: [...old.docs], plans: { ...old.plans } };
-    change(draft);
-    this.data = draft;
-    this._onChange();
-    try {
-      const saved = await this._request('regmeds', 'PUT', { version: this.version, data: this.data, note });
-      this.version = Number(saved?.version) || this.version + 1;
-      return null;
-    } catch (e) {
-      this.data = old;
-      if (e?.status === 409) {
-        // 다른 화면에서 먼저 저장했다: 다시 불러온다
-        await this._load();
-        if (retry && !this.loadError) return this._edit(note, change, false);
-        return e.message || '다른 화면에서 먼저 저장했어요. 다시 해 주세요.';
-      }
+    const seen = this.data;
+    let base = seen;
+    const apply = () => {
+      const draft = { ...base, items: [...base.items], docs: [...base.docs], plans: { ...base.plans } };
+      change(draft);
+      this.data = draft;
       this._onChange();
-      return e?.status ? (e.message || CONNECT) : CONNECT;
+    };
+    apply();
+    const touched = changedResidents(seen, this.data);
+    for (let tries = 0; ; tries++) {
+      try {
+        const saved = await this._request('regmeds', 'PUT', { version: this.version, data: this.data, note });
+        this.version = Number(saved?.version) || this.version + 1;
+        return null;
+      } catch (e) {
+        this.data = base;
+        if (e?.status !== 409) {
+          this._onChange();
+          return e?.status ? (e.message || CONNECT) : CONNECT;
+        }
+        const message = e.message || '다른 화면에서 먼저 저장했어요. 다시 해 주세요.';
+        await this._load();
+        if (this.loadError || tries >= 3) return message;
+        base = this.data;
+        if (!retry && touched.some((r) => sliceOf(seen, r) !== sliceOf(base, r))) {
+          return '다른 선생님이 방금 같은 별님의 정기약을 고쳤어요. 바뀐 내용을 확인한 뒤 다시 해 주세요.';
+        }
+        apply();
+      }
     }
   }
 

@@ -2,6 +2,7 @@
 //
 // 앱 상태(저장소)와 따로 서버의 /api/regmeds 에 둔다 (backend/regmeds.dart).
 // 화면은 통째로 읽고 통째로 저장한다. 약과 처방전은 지우지 않고, "완료"는 목록에서만 안 보이게 한다.
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -473,32 +474,73 @@ class RegMedStore extends ChangeNotifier {
 
   /// 자료를 바꾸고 저장한다. 안 되면 안내 글을 돌려주고 바꾸기 전으로 되돌린다 (되면 null).
   /// [note]: 서버 접속 기록에 남는 한 줄 (예: "완료: 암로디핀정 5mg").
-  Future<String?> edit(String note, void Function(RegDraft draft) change) async {
-    final oldItems = _items, oldDocs = _docs, oldPlans = _plans;
-    void undo() {
-      _items = oldItems;
-      _docs = oldDocs;
-      _plans = oldPlans;
+  ///
+  /// 다른 기기가 먼저 저장했으면 새 자료를 받아 그 위에 [change] 를 다시 얹어 저장한다.
+  /// 다만 내가 고치려던 별님의 정기약을 그 사이 다른 사람이 바꿨으면 얹지 않고 알린다
+  /// ([always]: 처방전 올리기처럼 더하기만 하는 일은 그래도 얹는다).
+  Future<String?> edit(String note, void Function(RegDraft draft) change, {bool always = false}) async {
+    // 내가 고치기 시작한 때의 자료 (그 사이 남이 같은 별님을 바꿨는지 볼 때 쓴다)
+    final seen = (items: _items, docs: _docs, plans: _plans);
+    var base = seen;
+    void put(({List<RegItem> items, List<RegDoc> docs, Map<String, RegPlan> plans}) s) {
+      _items = s.items;
+      _docs = s.docs;
+      _plans = s.plans;
       notifyListeners();
     }
 
-    final draft = RegDraft([..._items], [..._docs], {..._plans});
-    change(draft);
-    _items = List.unmodifiable(draft.items);
-    _docs = List.unmodifiable(draft.docs);
-    _plans = Map.unmodifiable(draft.plans);
-    notifyListeners();
-    try {
-      _version = await _api.save(_version, toData(), note);
-      return null;
-    } on RegMedError catch (e) {
-      undo();
-      if (e.conflict) await load();
-      return e.message;
-    } catch (_) {
-      undo();
-      return '서버에 연결하지 못했어요. 다시 해 주세요.';
+    void apply() {
+      final draft = RegDraft([..._items], [..._docs], {..._plans});
+      change(draft);
+      put((items: List.unmodifiable(draft.items), docs: List.unmodifiable(draft.docs), plans: Map.unmodifiable(draft.plans)));
     }
+
+    apply();
+    final touched = _changedResidents(seen, (items: _items, docs: _docs, plans: _plans));
+    for (var tries = 0;; tries++) {
+      try {
+        _version = await _api.save(_version, toData(), note);
+        return null;
+      } on RegMedError catch (e) {
+        put(base);
+        if (!e.conflict) return e.message;
+        // 다른 기기에서 먼저 저장했다: 새로 받는다
+        try {
+          _apply(await _api.load());
+        } catch (_) {
+          await load();
+          return e.message;
+        }
+        base = (items: _items, docs: _docs, plans: _plans);
+        notifyListeners();
+        if (tries >= 3) return e.message;
+        if (!always && touched.any((r) => _slice(seen, r) != _slice(base, r))) {
+          return '다른 선생님이 방금 같은 별님의 정기약을 고쳤어요. 바뀐 내용을 확인한 뒤 다시 해 주세요.';
+        }
+        apply();
+      } catch (_) {
+        put(base);
+        return '서버에 연결하지 못했어요. 다시 해 주세요.';
+      }
+    }
+  }
+
+  /// 한 별님의 정기약 (약 · 처방전 · 예약) 을 견줄 수 있는 글로.
+  static String _slice(({List<RegItem> items, List<RegDoc> docs, Map<String, RegPlan> plans}) s, String residentId) => jsonEncode([
+        [for (final x in s.items) if (x.residentId == residentId) x.toJson()]..sort((a, b) => (a['id'] as String).compareTo(b['id'] as String)),
+        [for (final d in s.docs) if (d.residentId == residentId) d.toJson()]..sort((a, b) => (a['id'] as String).compareTo(b['id'] as String)),
+        s.plans[residentId]?.toJson(),
+      ]);
+
+  /// 두 자료 사이에 정기약이 달라진 별님들.
+  static Set<String> _changedResidents(
+    ({List<RegItem> items, List<RegDoc> docs, Map<String, RegPlan> plans}) a,
+    ({List<RegItem> items, List<RegDoc> docs, Map<String, RegPlan> plans}) b,
+  ) {
+    final all = {
+      for (final s in [a, b]) ...[for (final x in s.items) x.residentId, for (final d in s.docs) d.residentId, ...s.plans.keys],
+    };
+    return {for (final r in all) if (_slice(a, r) != _slice(b, r)) r};
   }
 
   Map<String, Object?> toData() => {
@@ -580,16 +622,20 @@ class RegMedStore extends ChangeNotifier {
     required String by,
     required String residentName,
   }) async {
-    final doc = RegDoc(
-      id: _id('rd'),
-      residentId: residentId,
-      issuedOn: issuedOn,
-      photoUrl: photoUrl,
-      hospital: _plans[residentId]?.hospital ?? '',
-      uploadedBy: by,
-      uploadedAt: _now(),
-    );
-    final error = await edit('처방전: $residentName $issuedOn 약 ${drugs.length}개', (d) {
+    final docId = _id('rd');
+    final at = _now();
+    late RegDoc doc;
+    final error = await edit('처방전: $residentName $issuedOn 약 ${drugs.length}개', always: true, (d) {
+      // 병원 이름은 저장하는 그때의 예약에서 가져온다 (다른 기기가 먼저 저장해 다시 얹을 때도 맞게)
+      doc = RegDoc(
+        id: docId,
+        residentId: residentId,
+        issuedOn: issuedOn,
+        photoUrl: photoUrl,
+        hospital: d.plans[residentId]?.hospital ?? '',
+        uploadedBy: by,
+        uploadedAt: at,
+      );
       d.docs.add(doc);
       d.plans.remove(residentId);
       for (var i = 0; i < d.items.length; i++) {
