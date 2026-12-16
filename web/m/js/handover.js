@@ -15,12 +15,19 @@ const closed = new Set();
 let openDays = [];
 /// 날짜 제목을 눌렀다: 접힌 날은 펴고, 펴진 날은 접는다 (Flutter _toggleDay 와 같은 규칙).
 /// 맨 아래(가장 오래된) 날이 접히면 목록에서 빼고 맨 아래 단추로 돌린다. 오늘은 접혀도 남는다.
+/// 선생님이 직접 접거나 편 날. 손대지 않은 날은 기본값을 따른다:
+/// 오늘은 펴져 있고, 오늘이 아닌 가장 최근 날(recentDay)은 접힌 제목 줄로 보인다.
+const touched = new Set();
+let recentDay = null;
+const isClosed = (day) => (touched.has(day) ? closed.has(day) : day === recentDay);
 function toggleDay(day) {
-  if (!closed.delete(day)) closed.add(day);
+  const was = isClosed(day);
+  touched.add(day);
+  if (was) closed.delete(day); else closed.add(day);
   const today = dayStart(Date.now());
   const left = [...openDays];
-  while (left.length && left.at(-1) !== today && closed.has(left.at(-1))) closed.delete(left.pop());
-  from = !left.length || left.at(-1) === today ? null : left.at(-1);
+  while (left.length && left.at(-1) !== today && left.at(-1) !== recentDay && isClosed(left.at(-1))) { const gone = left.pop(); closed.delete(gone); touched.delete(gone); }
+  from = !left.length || left.at(-1) === today || left.at(-1) === recentDay ? null : left.at(-1);
 }
 function dayLabel(day, now) {
   const d = new Date(day), y = new Date(now).getFullYear();
@@ -59,7 +66,10 @@ export function renderHandover() {
 
   const { todos, history: all } = repo.handover(me, now);
   const today = dayStart(now);
-  const start = from ?? today;
+  // 오늘이 아닌 가장 최근 날: 기본으로 접힌 제목 줄 하나로 보인다 (누르면 펴진다)
+  const firstPast = all.find((e) => ms(e.createdAt) < today);
+  recentDay = firstPast ? dayStart(ms(firstPast.createdAt)) : null;
+  const start = from ?? recentDay ?? today;
   let shown = 0;
   while (shown < all.length && ms(all[shown].createdAt) >= start) shown++;
   const feed = all.slice(0, shown);
@@ -91,7 +101,7 @@ export function renderHandover() {
   openDays = [...byDay.keys()];
   if (all.length && !byDay.has(today)) items.push({ key: 'today-empty', html: '<div class="empty">오늘 기록은 아직 없어요</div>' });
   for (const [day, entries] of byDay) {
-    const open = !closed.has(day);
+    const open = !isClosed(day);
     const label = (day === today ? '오늘 · ' : '') + dayLabel(day, now);
     items.push({ key: 'day-' + day, html: `<button class="dayhead" data-act="day-toggle" data-day="${day}" aria-expanded="${open}" aria-label="${esc(label)} 기록 ${open ? '접기' : '펴기'}"><span class="t">${esc(label)}</span><span class="c">${entries.length}개</span><span class="grow"></span><span class="chev">${icon('chevron_right_rounded', 24)}</span></button>` });
     if (open) for (const e of entries) items.push({ key: 'feed-' + e.id, html: feedCard(e, now) });
@@ -191,7 +201,7 @@ Object.assign(app.acts, {
   profile: () => showProfile(),
   write: () => showWriteSheet(),
   medguide: () => openMedGuide(),
-  'feed-more': () => { if (nextDay != null) { from = nextDay; closed.delete(nextDay); } renderHandover(); },
+  'feed-more': () => { if (nextDay != null) { from = nextDay; closed.delete(nextDay); touched.add(nextDay); } renderHandover(); },
   'day-toggle': (el) => { toggleDay(Number(el.dataset.day)); renderHandover(); },
   'open-entry': (el) => {
     const id = el.dataset.id;

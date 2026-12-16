@@ -38,17 +38,28 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
   /// 접어 둔 날 (제목 줄만 보인다).
   final _closed = <DateTime>{};
 
+  /// 선생님이 직접 접거나 편 날. 손대지 않은 날은 기본값을 따른다:
+  /// 오늘은 펴져 있고, 오늘이 아닌 가장 최근 날은 접힌 제목 줄로 보인다.
+  final _touched = <DateTime>{};
+
+  bool _isClosed(DateTime day, DateTime? recent) => _touched.contains(day) ? _closed.contains(day) : day == recent;
+
   /// 날짜 제목을 눌렀다: 접힌 날은 펴고, 펴진 날은 접는다. [days] = 지금 목록에 있는 날 (최신순).
   /// 맨 아래(가장 오래된) 날이 접히면 목록에서 빼고 맨 아래 [○월 ○일 기록 보기] 단추로 돌린다.
   /// 그 위의 날도 접혀 있었으면 같이 뺀다. 오늘은 접혀도 목록에 남는다.
-  void _toggleDay(DateTime day, List<DateTime> days, DateTime today) {
+  /// [recent] = 오늘이 아닌 가장 최근 날. 이 날은 접혀도 제목 줄로 남는다 (기본이 접힌 모습).
+  void _toggleDay(DateTime day, List<DateTime> days, DateTime today, DateTime? recent) {
     setState(() {
-      if (!_closed.remove(day)) _closed.add(day);
+      final was = _isClosed(day, recent);
+      _touched.add(day);
+      was ? _closed.remove(day) : _closed.add(day);
       final left = [...days];
-      while (left.isNotEmpty && left.last != today && _closed.contains(left.last)) {
-        _closed.remove(left.removeLast());
+      while (left.isNotEmpty && left.last != today && left.last != recent && _isClosed(left.last, recent)) {
+        final gone = left.removeLast();
+        _closed.remove(gone);
+        _touched.remove(gone);
       }
-      _from = left.isEmpty || left.last == today ? null : left.last;
+      _from = left.isEmpty || left.last == today || left.last == recent ? null : left.last;
     });
   }
 
@@ -113,8 +124,10 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
 
     // 한 번에 보이는 기록: 오늘 하루치 + 맨 아래 [○월 ○일 기록 보기]로 연 날들 (렉 방지).
     final today = _dayOf(now);
-    final from = _from ?? today;
     final all = d.history;
+    // 오늘이 아닌 가장 최근 날: 기본으로 접힌 제목 줄 하나로 보인다 (누르면 펴진다).
+    final recent = all.map((e) => _dayOf(e.createdAt)).where((x) => x.isBefore(today)).firstOrNull;
+    final from = _from ?? recent ?? today;
     final shown = all.takeWhile((e) => !e.createdAt.isBefore(from)).length;
     final feed = all.take(shown).toList();
     // 다음에 열 날 = 아직 안 보인 기록 가운데 가장 최근 날.
@@ -150,10 +163,10 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
               key: Key('day-${day.year}-${day.month}-${day.day}'),
               label: day == today ? '오늘 · ${_dayLabel(day, now)}' : _dayLabel(day, now),
               count: byDay[day]!.length,
-              open: !_closed.contains(day),
-              onTap: () => _toggleDay(day, days, today),
+              open: !_isClosed(day, recent),
+              onTap: () => _toggleDay(day, days, today, recent),
             )),
-        if (!_closed.contains(day))
+        if (!_isClosed(day, recent))
           for (final e in byDay[day]!) () => side(_feedCard(repo, d, now, e)),
       ],
       if (nextDay != null)
@@ -166,6 +179,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
               onPressed: () => setState(() {
                 _from = nextDay;
                 _closed.remove(nextDay);
+                _touched.add(nextDay);
               }),
             )),
       if (view.todos.isEmpty && all.isEmpty) () => side(const HoEmpty('아직 기록이 없어요')),
