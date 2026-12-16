@@ -3,7 +3,7 @@ import { esc, icon } from './ui.js';
 import { shortName, ms } from './repo.js';
 
 /// 화면에 보여 주는 버전 (프로필). Flutter lib/app.dart 의 appVersion, pubspec.yaml 의 version 과 같이 올린다.
-export const APP_VERSION = '1.00';
+export const APP_VERSION = '2.00';
 
 /// 글자 크기 단계 (0 기본 · 1 크게 · 2 더 크게). 기기에 기억한다. 표는 app.css 의 --f* 변수.
 const FZ_KEY = 'byeoljari_fz';

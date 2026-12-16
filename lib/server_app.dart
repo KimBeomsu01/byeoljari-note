@@ -16,6 +16,7 @@ import 'core/providers.dart';
 import 'core/repository.dart';
 import 'core/storage.dart';
 import 'core/theme.dart';
+import 'features/regmeds/regmed_store.dart';
 import 'signup_page.dart';
 import 'passkeys_stub.dart' if (dart.library.js_interop) 'passkeys_web.dart';
 import 'server_feedback_stub.dart' if (dart.library.js_interop) 'server_feedback_web.dart';
@@ -214,6 +215,32 @@ class _ServerAppState extends State<ServerApp> {
                 .cast<String, dynamic>(),
             setPassword: (id, password) => _tryRequest(store, 'users', {'id': id, 'password': password}),
             changeMyPassword: (current, next) => _tryRequest(store, 'me/password', {'current': current, 'password': next}),
+          )),
+          // 정기약 (backend/regmeds.dart): 앱 상태와 따로 읽고 저장한다.
+          regMedApiProvider.overrideWithValue(RegMedApi(
+            load: () async {
+              try {
+                return await store.request('regmeds');
+              } on _ServerError catch (e) {
+                throw RegMedError(e.message);
+              }
+            },
+            save: (version, data, note) async {
+              try {
+                return (await store.request('regmeds', 'PUT', {'version': version, 'data': data, 'note': note}))['version'] as int;
+              } on _ServerError catch (e) {
+                throw RegMedError(e.message, conflict: e.status == 409);
+              }
+            },
+            read: (mime, bytes) async {
+              try {
+                return RxRead.fromJson(await store.readPrescription(mime, bytes));
+              } on _ServerError catch (e) {
+                throw RegMedError(e.message);
+              } on TimeoutException {
+                throw const RegMedError('처방전 읽기가 오래 걸려요. 다시 하거나 직접 적어 주세요.');
+              }
+            },
           )),
         ],
         child: ByeoljariApp(pc: isPc),
@@ -545,6 +572,19 @@ class _ServerStore implements SnapshotStore {
     final value = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     if (res.statusCode != 200) throw _ServerError(res.statusCode, value['error'] as String? ?? '사진을 올리지 못했어요.');
     return value['url'] as String;
+  }
+
+  /// 정기약: 처방전 사진을 올리고 읽은 값을 받는다 (읽는 동안 오래 걸릴 수 있다).
+  Future<Map<String, dynamic>> readPrescription(String mime, Uint8List bytes) async {
+    final req = http.Request('POST', api.resolve('regmeds/read'));
+    if (token != null) req.headers['Authorization'] = 'Bearer ${token!}';
+    req.headers['Content-Type'] = mime;
+    req.bodyBytes = bytes;
+    final streamed = await client.send(req).timeout(const Duration(seconds: 150));
+    final res = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 150));
+    final value = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    if (res.statusCode != 200) throw _ServerError(res.statusCode, value['error'] as String? ?? '처방전을 올리지 못했어요.');
+    return value;
   }
 
   @override

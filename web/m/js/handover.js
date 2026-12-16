@@ -5,6 +5,7 @@ import { relTime, fmtC, diffWords, dayStart, displayName, iso } from './repo.js'
 import { openEntry, openMedGuide, showNoticeCenter, showProfile, showWriteSheet, showPostActions } from './pages.js';
 import { openQuick } from './quick.js';
 import { goResidentCard } from './nav.js';
+import { regmedTile } from './regmeds_ui.js';
 
 /// 이 날 0시부터 보여 준다. null 이면 오늘. [○월 ○일 기록 보기]를 누르면 그 날로 내려간다.
 let from = null;
@@ -75,6 +76,9 @@ export function renderHandover() {
       ${g ? `<div class="m">${esc(displayName(repo.staff(g.updatedBy)))} · ${esc(relTime(ms(g.updatedAt), now))} 고침</div>` : ''}</div>
       ${icon('chevron_right_rounded', 24)}</div>`,
   }];
+  // 정기약 블록: 간호 선생님에게만 (다른 사람에게는 null 이라 예전 그대로)
+  const reg = regmedTile();
+  if (reg) items.push(reg);
   for (const e of todos) items.push({ key: 'todo-' + e.id, html: todoRow(e, now) });
   if (all.length) items.push({ key: 'title', html: '<div class="sec-title">최신 기록</div>' });
   // 날짜별로 묶는다 (최신순). 날마다 제목 줄이 있고, 누르면 접히고 펴진다.

@@ -172,3 +172,66 @@ bool _same(Object? a, Object? b) {
   if (b is List && a == null) return b.isEmpty;
   return a == b;
 }
+
+// ── 정기약 (backend/regmeds.dart 가 쓴다. 앱 상태와 따로 저장하는 자료)
+
+final _ymd = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// 저장하려는 정기약 자료가 틀에 맞는지, 약 · 처방전이 지워지지 않았는지 본다. 문제없으면 null.
+/// (완료한 약도 지우지 않는다. 완료 표시만 하고 기록으로 남긴다.)
+String? checkRegMeds(Object? oldData, Object? newData) {
+  if (newData is! Map) return '저장 형식을 확인해 주세요.';
+  final items = newData['items'], docs = newData['docs'], plans = newData['plans'];
+  if (items is! List || docs is! List || plans is! Map) return '저장 형식을 확인해 주세요.';
+  if (items.length > 20000 || docs.length > 20000) return '자료가 너무 많아요.';
+  for (final x in items) {
+    if (x is! Map || x['id'] is! String || x['residentId'] is! String) return '저장 형식을 확인해 주세요.';
+    final days = x['days'];
+    if (days is! int || days < 0 || days > 3660) return '투약일수는 0부터 3660 사이로 적어 주세요.';
+    if (x['receivedOn'] is! String || !_ymd.hasMatch(x['receivedOn'] as String)) return '받은 날을 확인해 주세요.';
+    final name = x['name'];
+    if (name != null && (name is! String || name.length > 100)) return '약품명이 너무 길어요.';
+  }
+  for (final x in docs) {
+    if (x is! Map || x['id'] is! String || x['residentId'] is! String) return '저장 형식을 확인해 주세요.';
+    if (x['issuedOn'] is! String || !_ymd.hasMatch(x['issuedOn'] as String)) return '처방전 날짜를 확인해 주세요.';
+  }
+  for (final p in plans.values) {
+    if (p is! Map || p['date'] is! String || !_ymd.hasMatch(p['date'] as String)) return '예약 날짜를 확인해 주세요.';
+    final hospital = p['hospital'];
+    if (hospital != null && (hospital is! String || hospital.length > 60)) return '병원 이름이 너무 길어요.';
+  }
+  if (oldData is Map) {
+    Set<Object?> ids(Object? list) => {if (list is List) for (final x in list) if (x is Map) x['id']};
+    final newItems = ids(items), newDocs = ids(docs);
+    if (!ids(oldData['items']).every(newItems.contains) || !ids(oldData['docs']).every(newDocs.contains)) {
+      return '오래된 화면에서 저장했어요. 새로고침한 뒤 다시 해 주세요.';
+    }
+  }
+  return null;
+}
+
+/// AI가 처방전에서 읽은 값을 화면이 쓰는 모양으로 다듬는다 (이상한 값은 비운다).
+Map<String, Object?> cleanPrescription(Map parsed) {
+  final name = parsed['patient_name'];
+  final birth = '${parsed['birth6'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
+  final issued = '${parsed['issued_date'] ?? ''}';
+  final drugs = <Map<String, Object?>>[];
+  final list = parsed['drugs'];
+  if (list is List) {
+    for (final d in list.take(30)) {
+      if (d is! Map) continue;
+      final drug = '${d['name'] ?? ''}'.trim();
+      final days = d['days'];
+      final n = days is num ? days.round() : 0;
+      if (drug.isEmpty && n <= 0) continue;
+      drugs.add({'name': drug.length > 100 ? drug.substring(0, 100) : drug, 'days': n < 0 || n > 3660 ? 0 : n});
+    }
+  }
+  return {
+    'name': name is String ? name.replaceAll(RegExp(r'\s'), '') : '',
+    'birth6': birth.length == 6 ? birth : '',
+    'issued': _ymd.hasMatch(issued) ? issued : '',
+    'drugs': drugs,
+  };
+}

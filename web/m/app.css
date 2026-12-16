@@ -380,3 +380,110 @@ textarea.input:focus, input.input:focus { border-color: var(--blue); box-shadow:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* ══ 정기약 (간호 선생님): 인수인계 블록 · 목록 · 처방전 올리기 · 상세. 여기 아래는 모두 정기약 화면만 쓴다 (js/regmeds_ui.js) ══ */
+/* 인수인계 블록: 복약 가이드 블록(.guide-tile)과 같은 모양, 아이콘 색과 "N명"만 다르다 */
+.guide-tile .rx-gi { background: var(--blue50); color: var(--blue); }
+.rx-t { display: flex; align-items: center; gap: 8px; }
+.rx-t > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-pill { flex: none; padding: 2px 8px; border-radius: 9999px; background: var(--red50); color: var(--red); font-size: var(--f12); line-height: 1.33; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
+/* 남은 날 꼬리표: 7일 이내 빨강 · 14일 이내 주황 · 나머지 회색 */
+.rx-tag { display: inline-block; flex: none; padding: 4px 10px; border-radius: 9999px; font-size: var(--f12); line-height: 1.33; font-weight: 700; white-space: nowrap; }
+.rx-tag.red { background: var(--red50); color: var(--red); }
+.rx-tag.orange { background: var(--orange50); color: var(--amber); }
+.rx-tag.gray { background: var(--g100); color: var(--g700); }
+.rx-tag.w { min-width: 52px; padding: 4px 8px; font-size: var(--f13); text-align: center; }
+/* 목록 */
+.rx-h { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; margin: 24px 0 10px; text-align: left; font-size: var(--f14); line-height: 1.43; font-weight: 700; color: var(--g900); }
+.rx-h i { width: 8px; height: 8px; border-radius: 50%; background: var(--g400); flex: none; }
+.rx-h.urgent i { background: var(--red); }
+.rx-h .chev { margin-left: auto; display: inline-flex; color: var(--g600); transition: transform .15s; transform: rotate(-90deg); }
+.rx-h[aria-expanded="false"] .chev { transform: rotate(90deg); }
+.rx-list { border-radius: 24px; background: var(--surface); border: 1px solid var(--border-card); box-shadow: var(--sh-card); padding: 4px 16px 4px 20px; }
+.rx-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 8px 0; text-align: left; }
+.rx-row + .rx-row { border-top: 1px solid var(--g100); }
+.rx-row:active { opacity: 0.6; }
+.rx-row .who { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.rx-row .n { flex: 0 1 auto; min-width: 2.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--f15); line-height: 1.4; font-weight: 600; }
+.rx-row .pl { flex: 1 1 0; font-size: var(--f12); line-height: 1.4; font-weight: 700; color: var(--green); }
+.rx-row .pl.old { color: var(--g500); }
+.rx-row .d { flex: none; min-width: 62px; text-align: right; font-size: var(--f12); line-height: 1.4; color: var(--g700); white-space: nowrap; }
+/* 처방전 올리기: 카메라 · 사진 고르기 */
+.rx-src { display: flex; gap: 10px; margin-top: 16px; }
+.rx-src button { flex: 1 1 0; min-width: 0; min-height: 120px; padding: 12px 8px; border-radius: 20px; background: var(--g100); color: var(--g800); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: var(--f15); line-height: 1.3; font-weight: 700; text-align: center; word-break: keep-all; }
+.rx-src button.cam { background: var(--violet50); color: var(--violet600); }
+/* 잘 찍혔나요? */
+.page .pcontent.rx-prev { display: flex; flex-direction: column; min-height: calc(100dvh - 56px - var(--safe-top)); }
+.rx-prev .shot { position: relative; flex: 1 1 0; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+.rx-prev .shot img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
+.rx-prev .hint { margin: 16px 0 0; text-align: center; font-size: var(--f13); line-height: 1.5; color: var(--g700); }
+.rx-prev .acts { display: flex; gap: 10px; margin-top: 16px; }
+.rx-prev .acts .btn { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: var(--f15); font-weight: 700; }
+.rx-prev .acts .again { background: var(--surface); color: var(--g800); box-shadow: var(--sh-sm); }
+.rx-busy { position: absolute; inset: 0; z-index: 1; border-radius: 6px; background: rgba(242,244,246,0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+.rx-busy .spin { margin: 0; width: 32px; height: 32px; border-width: 3px; border-top-color: var(--violet); }
+.rx-busy .t { margin-top: 16px; font-size: var(--f18); line-height: 1.4; font-weight: 700; }
+.rx-busy .s { margin-top: 6px; font-size: var(--f13); line-height: 1.5; color: var(--g600); word-break: keep-all; }
+/* 별님 고르기 */
+.rx-pick { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+.rx-cand { flex: none; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 10px 16px; border: 1px solid var(--g200); border-radius: 16px; background: var(--surface); text-align: left; }
+.rx-cand .n { font-size: var(--f16); line-height: 1.4; font-weight: 700; }
+.rx-cand .s { margin-top: 2px; font-size: var(--f12); line-height: 1.4; color: var(--g700); }
+.rx-cand .ck { flex: none; display: inline-flex; color: var(--violet600); visibility: hidden; }
+.rx-cand[aria-pressed="true"] { border: 1.5px solid var(--violet); background: var(--violet50); padding: 9.5px 15.5px; }
+.rx-cand[aria-pressed="true"] .circle { background: var(--surface); }
+.rx-cand[aria-pressed="true"] .ck { visibility: visible; }
+/* 떨어지는 날 상자 (올린 뒤 확인 · 상세 맨 아래) */
+.rx-sum { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; padding: 12px 14px; border-radius: 14px; background: var(--blue50); }
+.rx-sum .k { font-size: var(--f13); line-height: 1.5; font-weight: 500; color: var(--g800); }
+.rx-sum .v { margin-left: auto; font-size: var(--f15); line-height: 1.4; font-weight: 700; color: var(--blue); white-space: nowrap; }
+/* 처방전 사진: 누르면 크게 */
+.rx-view .pg { overflow: auto; }
+.rx-view.zoom .pg { display: block; }
+.rx-view.zoom .pg img { max-width: none; max-height: none; width: 220%; }
+/* 상세: 머리 줄 (이름 · 반 · [처방전 보기]) */
+.rx-cls { flex: 0 10 auto; margin-left: 6px; font-size: var(--f13); line-height: 1.5; color: var(--g700); }
+.rx-docbtn { flex: none; margin-left: auto; height: 36px; padding: 0 12px; border: 1px solid var(--g200); border-radius: 9999px; background: var(--surface); color: var(--g800); font-size: var(--f13); font-weight: 700; white-space: nowrap; }
+.rx-cls + .rx-docbtn { margin-left: auto; }
+/* 상세: 약 줄 */
+.rx-card { padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--sh-card); }
+.rx-hosp { display: flex; align-items: center; gap: 10px; }
+.rx-hosp .k { flex: none; font-size: var(--f13); font-weight: 700; color: var(--g800); }
+.rx-hosp input.input { flex: 1 1 0; min-width: 0; width: auto; height: 44px; padding: 0 12px; }
+.rx-gh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.rx-gh.next { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--g100); }
+.rx-gh .lb { font-size: var(--f13); line-height: 1.5; font-weight: 700; color: var(--g800); }
+.rx-date { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 30px; padding: 2px 10px; border: 1px solid var(--g200); border-radius: 10px; background: var(--surface); color: var(--g900); font-size: var(--f13); line-height: 1.4; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.rx-date.big { min-height: 36px; padding: 2px 14px; border-radius: 12px; background: var(--g100); color: var(--g800); font-size: var(--f14); }
+.rx-date input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.rx-date:focus-within { border-color: var(--blue); }
+.rx-line { display: flex; align-items: flex-start; gap: 6px; }
+.rx-star { flex: none; width: 32px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--g400); }
+.rx-star.on { background: var(--orange50); color: #FF8A00; }
+.rx-line .mid { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rx-name { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--g200); border-radius: 12px; background: var(--g50); color: var(--g900); font-size: var(--f15); outline: 0; }
+.rx-line .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.rx-days { display: inline-flex; align-items: center; justify-content: center; gap: 1px; flex: none; min-width: 64px; height: 36px; padding: 0 8px; border: 1px solid var(--g200); border-radius: 10px; background: var(--g50); color: var(--g900); font-size: var(--f14); font-weight: 700; cursor: text; }
+.rx-days input { width: 2.5em; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.rx-days input::placeholder { color: var(--g400); }
+.rx-name:focus, .rx-days:focus-within { border-color: var(--blue); box-shadow: inset 0 0 0 0.5px var(--blue); }
+.rx-done { flex: none; width: 48px; height: 44px; border: 1px solid var(--g200); border-radius: 12px; background: var(--g100); color: var(--g800); font-size: var(--f13); font-weight: 700; white-space: nowrap; }
+.rx-done:active, .rx-add:active { background: var(--g200); }
+.rx-none { padding: 8px 0; text-align: center; font-size: var(--f14); color: var(--g500); }
+.rx-add { margin-top: 6px; min-height: 44px; border: 1px dashed var(--g400); border-radius: 12px; background: var(--surface); color: var(--g700); font-size: var(--f14); font-weight: 600; }
+.rx-donelink { align-self: flex-start; min-height: 32px; padding: 0 4px; color: var(--g700); font-size: var(--f13); text-decoration: underline; text-align: left; }
+/* 상세: 다음 예약 · 저장 */
+.rx-plan { margin-top: 12px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--sh-card); }
+.rx-plan .h { font-size: var(--f16); line-height: 1.5; font-weight: 700; }
+.rx-plan .when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rx-plan .when .k { margin-right: auto; font-size: var(--f14); font-weight: 600; color: var(--g800); }
+.rx-plan .clr { min-height: 36px; padding: 0 6px; color: var(--g600); font-size: var(--f13); text-decoration: underline; white-space: nowrap; }
+.rx-plan input.input { height: 48px; padding: 0 16px; font-size: var(--f15); }
+.rx-save { margin-top: 16px; font-size: var(--f15); font-weight: 700; }
+/* 완료한 약 보기 */
+.rx-donelist { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.rx-donelist .it { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 10px 8px 16px; border-radius: 16px; background: var(--g50); }
+.rx-donelist .n { font-size: var(--f15); line-height: 1.4; font-weight: 600; color: var(--g800); }
+.rx-donelist .s { margin-top: 2px; font-size: var(--f12); line-height: 1.4; color: var(--g700); }
+.rx-donelist .ret { flex: none; height: 44px; padding: 0 14px; border: 1px solid var(--g200); border-radius: 12px; background: var(--surface); color: var(--violet600); font-size: var(--f13); font-weight: 700; white-space: nowrap; }
+.rx-donelist .ret:disabled { opacity: 0.45; }

@@ -13,6 +13,8 @@ import '../../core/providers.dart';
 import '../../core/repository.dart';
 import '../../core/theme.dart';
 import '../quick_temp/quick_temp_controller.dart';
+import '../regmeds/m_regmed_common.dart';
+import '../regmeds/m_regmed_tile.dart';
 import 'entry_detail_screen.dart';
 import 'handover_cards.dart';
 import 'entry_confirm_bar.dart';
@@ -136,6 +138,8 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         meta: guide == null ? '' : '${repo.staff(guide.updatedBy).displayName} · ${relTime(guide.updatedAt, now)} 고침',
         onTap: () => openMedGuide(context),
       )),
+      // 정기약: 간호 선생님에게만 (다른 선생님 화면은 그대로).
+      if (regMedVisibleTo(repo, me)) () => side(const RegMedTile()),
       for (final e in view.todos) () => side(_todoRow(repo, d, now, e)),
       if (all.isNotEmpty) () => side(const DsSectionTitle('최신 기록')),
       if (all.isNotEmpty && !byDay.containsKey(today)) () => side(const HoEmpty('오늘 기록은 아직 없어요')),

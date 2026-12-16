@@ -11,6 +11,7 @@ import 'guard.dart';
 
 part 'members.dart';
 part 'passkey.dart';
+part 'regmeds.dart';
 
 /// 로그인 계정 하나: 쓰는 DB · 자료 종류(demo 시연 / dev 개발)
 /// · 자료 처음으로 버튼을 막는지 · 모바일 기본 사용자 이름(없으면 자료 그대로).
@@ -154,6 +155,7 @@ Future<void> prepareDb(Connection db) async {
     )
   ''');
   await createPasskeyTable(db);
+  await createRegMedTable(db);
   // 별님 프로필 사진 파일. 누가·언제 올렸는지는 앱 상태(snapshot)에 있다.
   await db.execute('''
     CREATE TABLE IF NOT EXISTS byeoljari_new2.photo (
@@ -383,6 +385,10 @@ Future<void> handle(
         await handleMyPassword(req, session.login, token);
         return;
       }
+      if (path.startsWith('/api/regmeds')) {
+        await handleRegMeds(req, db, me: me.id, admin: me.admin);
+        return;
+      }
       if (path == '/api/state' && req.method == 'GET') {
         final row = (await db.execute('SELECT version,state FROM byeoljari_new2.snapshot WHERE id=1')).single;
         json(res, 200, {
@@ -441,6 +447,11 @@ Future<void> handle(
         json(res, 200, {'version': saved});
         return;
       }
+    }
+    // 테스트 계정 (APP_ACCOUNTS): 연습용이라 누구나 정기약을 쓴다.
+    if (path.startsWith('/api/regmeds')) {
+      await handleRegMeds(req, db, me: session.login, admin: true);
+      return;
     }
     if (path == '/api/state' && req.method == 'GET') {
       final row = (await db.execute(

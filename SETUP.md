@@ -16,7 +16,7 @@
 
 | 무엇 | 어디서 | 저장소에 있나 |
 |---|---|---|
-| 코드 | GitHub 저장소 (`bnote_1.00` 브랜치) | ✅ 있어요 |
+| 코드 | GitHub 저장소 (`bnote_2.00` 브랜치) | ✅ 있어요 |
 | **`.env` 파일** | **팀장에게 비공개로** | ❌ 없어요. 공개 저장소라 일부러 뺐어요 |
 
 `.env`에는 DB 비밀번호와 관리자 비밀번호가 들어 있어요. **절대 GitHub에 올리거나 공개된 곳에 붙이지 마세요.**
@@ -38,7 +38,7 @@
 ```powershell
 git clone https://github.com/KimBeomsu01/byeoljari-note.git
 cd byeoljari-note
-git checkout bnote_1.00
+git checkout bnote_2.00
 ```
 
 ## 3. `.env` 넣기
@@ -50,6 +50,7 @@ git checkout bnote_1.00
 |---|---|
 | `POSTGRES_PASSWORD` | DB 비밀번호. DB를 처음 만들 때 정해져요 |
 | `APP_ADMIN_PASSWORD` | 첫 관리자 계정(`admin`)의 비밀번호 |
+| `ANTHROPIC_API_KEY` | (선택) 정기약의 처방전 사진 읽기에 쓰는 Claude 열쇠. 비워 두면 직접 적는 방식만 돼요 |
 
 ## 4. 화면 빌드
 
@@ -164,7 +165,10 @@ docker compose -f compose.yaml -f compose.server.yaml exec postgres psql -U post
   -c "select at, login, ip, action, detail from byeoljari_new2.access_log order by id desc limit 50"
 ```
 
+**정기약 · 처방전 읽기** — 처방전 사진은 서버가 Claude(`claude-haiku-5-5`)에게 보내 환자 이름 · 생년월일 6자리 · 교부일 · 약품명 · 총 투약일수만 읽어 와요. 열쇠는 서버의 `.env`(`ANTHROPIC_API_KEY`)에만 두고, 앱이나 저장소에는 넣지 않아요. 한 장에 1원 안쪽이고, 한 사람이 한 시간에 40장까지만 올릴 수 있어요. 올린 사진은 서버 DB의 `photo` 표에, 약 · 처방전 · 예약은 `regmed` 표에 남아요 (백업에 같이 들어가요). 처방전을 올리거나 약을 완료 · 돌려보낸 것은 접속 기록에 `regmed.read` · `regmed.save` 로 남아요.
+
 **실제 자료를 넣기 전에**
+- 처방전에는 이름 · 주민등록번호 · 병명이 있어요. 실제 처방전을 올리면 사진이 나라 밖의 AI 서버로 나가요. 기관이 허용하는지 먼저 정해요.
 - 서버를 국내(또는 기관이 정한 곳)에 둘지 정해요.
 - 쉬운 비밀번호 계정이 없는지, 관리자 페이지 권한이 꼭 필요한 사람에게만 있는지 확인해요.
 - 서버 밖에도 백업을 둬요 (위의 "백업"은 서버 안에만 남아요).

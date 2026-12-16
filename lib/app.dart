@@ -25,7 +25,7 @@ import 'features/resident_card/resident_card_screen.dart';
 final logoutProvider = Provider<Future<void> Function()?>((ref) => null);
 
 /// 화면에 보여 주는 버전 (프로필). pubspec.yaml 의 version, web/m/js/core.js 의 APP_VERSION 과 같이 올린다.
-const appVersion = '1.00';
+const appVersion = '2.00';
 
 class ByeoljariApp extends ConsumerWidget {
   const ByeoljariApp({super.key, this.pc = false, this.fontFamilyForScreenshots});

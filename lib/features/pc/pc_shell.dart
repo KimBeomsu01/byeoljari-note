@@ -10,10 +10,11 @@ import '../../app.dart';
 import '../../core/ds.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
+import '../regmeds/pc_regmed_page.dart';
 import 'pc_admin_pages.dart';
 
 /// [calls]: 예전 의료 호출함 자리 (이제 /pc 에 없다, 별님 관리로 간다).
-enum PcPage { residents, teachers, medGuide, logs, calls }
+enum PcPage { residents, teachers, medGuide, regMeds, logs, calls }
 
 /// 지금 PC 화면.
 final pcPageProvider = NotifierProvider<PcPageNotifier, PcPage>(PcPageNotifier.new);
@@ -49,6 +50,7 @@ class PcShell extends ConsumerWidget {
       PcPage.residents || PcPage.calls => const PcResidentsPage(),
       PcPage.teachers => const PcTeachersPage(),
       PcPage.medGuide => const PcMedGuidePage(),
+      PcPage.regMeds => const PcRegMedPage(),
       PcPage.logs => const PcLogsPage(),
     };
 
@@ -127,6 +129,9 @@ class _Rail extends ConsumerWidget {
         nav(PcPage.teachers, Icons.how_to_reg_rounded, '선생님 관리 · 가입 승인'),
         const SizedBox(height: 8),
         nav(PcPage.medGuide, Icons.medication_rounded, '복약 가이드'),
+        const SizedBox(height: 8),
+        // 정기약: 2주 안에 약이 떨어지는 별님 수를 빨간 숫자로 얹는다
+        PcRegMedRailBadge(child: nav(PcPage.regMeds, Icons.event_available_rounded, '정기약')),
         const SizedBox(height: 8),
         nav(PcPage.logs, Icons.history_rounded, '관리 기록'),
         const Spacer(),
