@@ -41,6 +41,45 @@ String? checkStateChange(Object? oldState, Object? newState, {required String me
   }
   final oldSeq = oldState['seq'], newSeq = newState['seq'];
   if (oldSeq is num && (newSeq is! num || newSeq < oldSeq)) return '오래된 화면에서 저장했어요. 새로고침한 뒤 다시 해 주세요.';
+  // ── 역할(직종)은 관리자 역할인 사람만 바꾼다 (관리자 페이지 권한만으로는 안 된다).
+  //    관리자 역할(직종 관리자)은 첫 관리자(admin)만 주거나 거둔다. admin 의 명단 정보도 admin 만 바꾼다.
+  {
+    final before = _byId((oldState['roster'] as Map?)?['staff']), after = _byId(roster['staff']);
+    final manager = me == 'admin';
+    final office = before[me]?['role'] == 'office';
+    for (final id in {...before.keys, ...after.keys}) {
+      final a = before[id], b = after[id];
+      if (!manager && (a?['role'] == 'office') != (b?['role'] == 'office')) return '관리자 역할은 첫 관리자(admin)만 정할 수 있어요.';
+      // 새로 들어오는 선생님(가입 승인)은 생활 선생님으로만
+      if (!manager && !office && a?['role'] != b?['role'] && !(a == null && b?['role'] == 'care')) {
+        return '역할은 관리자만 바꿀 수 있어요.';
+      }
+      if (id == 'admin' && me != 'admin' && a != null && !_same(a, b)) return '첫 관리자 정보는 바꿀 수 없어요.';
+    }
+  }
+  // ── 다른 선생님의 담당 반은 관리자 역할인 사람만 바꾼다. 관리자 페이지 권한만 있으면 내 담당 반만 바꾼다.
+  //    (가입 승인으로 새로 들어오는 선생님의 희망 반은 넣을 수 있다.)
+  {
+    final oldRoster = (oldState['roster'] as Map?) ?? const {};
+    final before = _byId(oldRoster['staff']);
+    if (me != 'admin' && before[me]?['role'] != 'office') {
+      Set<Object?> others(Map r, Object? classId) {
+        final c = _byId(r['classes'])[classId];
+        final placement = (r['placement'] as Map?) ?? const {};
+        return {
+          if (c != null && c['homeroomId'] != null && c['homeroomId'] != '') c['homeroomId'],
+          if (c != null) ...(c['teacherIds'] as List? ?? const []),
+          for (final e in placement.entries)
+            if (e.value == classId) e.key,
+        }.where((t) => t != me && before.containsKey(t)).toSet();
+      }
+
+      for (final id in {..._byId(oldRoster['classes']).keys, ..._byId(roster['classes']).keys}) {
+        final a = others(oldRoster, id), b = others(roster, id);
+        if (a.length != b.length || !a.containsAll(b)) return '다른 선생님의 담당 반은 관리자만 바꿀 수 있어요.';
+      }
+    }
+  }
   if (admin) return null;
 
   // ── 명단: 내 이름 말고는 그대로
@@ -137,6 +176,14 @@ Set<Object?>? _myClasses(Map roster, String me) {
   final classes = [for (final c in (roster['classes'] as List? ?? const [])) if (c is Map) c];
   final all = {for (final c in classes) c['id']};
   final staff = _byId(roster['staff'])[me];
+  if (staff != null && staff['role'] == 'nurse') {
+    // 간호 선생님: 담당 반을 정했으면 그 반만
+    final mine = {
+      for (final c in classes)
+        if (c['homeroomId'] == me || (c['teacherIds'] as List? ?? const []).contains(me)) c['id'],
+    };
+    return mine.isEmpty ? null : mine;
+  }
   if (staff == null || staff['role'] != 'care') return null;
   final night = (roster['shiftTemplate'] as Map?)?['night'];
   if (night is List && night.contains(me)) return null;

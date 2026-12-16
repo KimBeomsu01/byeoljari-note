@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/class_guard.dart';
 import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/password_dialog.dart';
@@ -135,12 +136,16 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
   Future<void> _addClass(InMemoryRepository repo, String me) async {
     final name = await _askText(context, '별님반 추가', hint: '예: 왜요쌤 자리');
     if (name == null || name.isEmpty) return;
-    final c = repo.addClass(name: name, by: me);
+    // 생활관 선생님이 만든 반은 그 선생님이 담당한다.
+    final mine = repo.staff(me).role == Role.care;
+    final c = repo.addClass(name: name, by: me, homeroomId: mine ? me : null, teacherIds: mine ? [me] : const []);
     ref.read(_selectedClassProvider.notifier).set(c.id);
     setState(() => _archive = false);
   }
 
   Future<void> _addResident(String classId) async {
+    // 생활관 선생님은 내 담당 반에만 별님을 추가한다.
+    if (blockedForClass(context, ref, classId)) return;
     final id = await showPcDialog<String>(
       context,
       maxWidth: 560,
@@ -156,17 +161,27 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
     final me = ref.watch(currentUserProvider);
-    final classes = repo.classes;
+    // 생활관 · 간호 선생님에게는 내 담당 반만 보인다 (담당 반이 없으면 모든 반).
+    final visible = repo.adminVisibleClasses(me);
+    final classes = repo.classes.where((c) => visible.contains(c.id)).toList();
+    final archived = repo.archivedResidents.where((r) => visible.contains(r.classId)).toList();
+    // 고칠 수 없는 반에서는 버튼이 꺼진다.
+    final editable = repo.editableClasses(me);
     var selClass = ref.watch(_selectedClassProvider);
     if (!classes.any((c) => c.id == selClass)) selClass = classes.firstOrNull?.id;
-    final residents = _archive ? repo.archivedResidents : (selClass == null ? const <Resident>[] : repo.residentsOf(selClass));
+    final residents = _archive ? archived : (selClass == null ? const <Resident>[] : repo.residentsOf(selClass));
     var selRes = ref.watch(_selectedResidentProvider);
     if (!residents.any((r) => r.id == selRes)) selRes = residents.firstOrNull?.id;
 
     return _pageFrame(
       title: '별님 관리',
       sub: '별님반 · 별님 · 아카이브(퇴소)를 관리해요. 바꾼 내용은 관리 기록에 남아요.',
-      action: McBlueButton(key: const Key('admin-add-class'), label: '별님반 추가', icon: Icons.add_rounded, onTap: () => _addClass(repo, me)),
+      // 간호 선생님은 반 · 별님을 만들거나 고치지 않는다.
+      action: McBlueButton(
+          key: const Key('admin-add-class'),
+          label: '별님반 추가',
+          icon: Icons.add_rounded,
+          onTap: repo.staff(me).role == Role.nurse ? null : () => _addClass(repo, me)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // 별님반 목록
         SizedBox(
@@ -183,17 +198,24 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
                   key: ValueKey('admin-class-${c.id}'),
                   cls: c,
                   count: repo.residentsOf(c.id).length,
-                  teachers: [for (final t in repo.teachersOf(c.id)) repo.staff(t).name],
+                  // 관리자 역할은 담당 목록에 보이지 않는다. 이름순이고, 간호 선생님은 항상 맨 뒤(오른쪽).
+                  teachers: [
+                    for (final t in repo.teachersOf(c.id))
+                      if (repo.staff(t).role != Role.office) (repo.staff(t).name, repo.staff(t).role == Role.nurse),
+                  ]..sort((a, b) => a.$2 != b.$2 ? (a.$2 ? 1 : -1) : a.$1.compareTo(b.$1)),
                   selected: !_archive && c.id == selClass,
                   onTap: () {
                     ref.read(_selectedClassProvider.notifier).set(c.id);
                     setState(() => _archive = false);
                   },
-                  onRename: () async {
+                  onRename: !editable.contains(c.id)
+                      ? null
+                      : () async {
                     final name = await _askText(context, '별님반 이름 바꾸기', initial: c.name);
                     if (name != null && name.isNotEmpty) repo.renameClass(c.id, name, by: me);
                   },
-                  onTeachers: () async {
+                  // 담당 선생님 정하기는 관리자 역할만 (다른 선생님의 담당 반이 바뀌므로).
+                  onTeachers: !repo.isManager(me) ? null : () async {
                     final picked = await _pickMany(
                       context,
                       '${c.name} 담당 선생님',
@@ -205,7 +227,7 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
                 ),
               const Divider(height: 24),
               _ArchiveTile(
-                count: repo.archivedResidents.length,
+                count: archived.length,
                 selected: _archive,
                 onTap: () => setState(() => _archive = true),
               ),
@@ -231,7 +253,7 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
                         key: const Key('admin-add-resident'),
                         label: '별님 추가',
                         icon: Icons.person_add_alt_1_rounded,
-                        onTap: () => _addResident(selClass!)),
+                        onTap: editable.contains(selClass) ? () => _addResident(selClass!) : null),
                 ]),
               ),
               const Divider(height: 1),
@@ -246,7 +268,7 @@ class _PcResidentsPageState extends ConsumerState<PcResidentsPage> {
                             r: r,
                             selected: r.id == selRes,
                             onTap: () => ref.read(_selectedResidentProvider.notifier).set(r.id),
-                            onRestore: r.archived
+                            onRestore: r.archived && editable.contains(r.classId)
                                 ? () async {
                                     if (await _confirm(context, '${r.name} 별님을 되돌릴까요?', '다시 입소로 기록되고 앱과 반 목록에 다시 보여요.', '되돌리기')) {
                                       repo.restoreResident(r.id, by: me);
@@ -288,11 +310,12 @@ class _ClassTile extends StatelessWidget {
   });
   final Class cls;
   final int count;
-  final List<String> teachers;
+  /// (이름, 간호 선생님인지). 간호 선생님 이름은 다른 색으로 보인다.
+  final List<(String, bool)> teachers;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onRename;
-  final VoidCallback onTeachers;
+  final VoidCallback? onRename;
+  final VoidCallback? onTeachers;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -314,15 +337,22 @@ class _ClassTile extends StatelessWidget {
                     key: ValueKey('class-menu-${cls.id}'),
                     tooltip: '반 관리',
                     icon: const Icon(Icons.more_vert_rounded, size: 18, color: Ds.gray500),
-                    onSelected: (v) => v == 'rename' ? onRename() : onTeachers(),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'teachers', child: Text('담당 선생님 정하기')),
-                      PopupMenuItem(value: 'rename', child: Text('이름 바꾸기')),
+                    onSelected: (v) => v == 'rename' ? onRename?.call() : onTeachers?.call(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: 'teachers', enabled: onTeachers != null, child: const Text('담당 선생님 정하기')),
+                      PopupMenuItem(value: 'rename', enabled: onRename != null, child: const Text('이름 바꾸기')),
                     ],
                   ),
                 ]),
-                Text(
-                  teachers.isEmpty ? '담당 선생님 없음' : '담당 ${teachers.join(', ')}',
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: teachers.isEmpty ? '담당 선생님 없음' : '담당 '),
+                    for (final (i, (name, nurse)) in teachers.indexed) ...[
+                      if (i > 0) const TextSpan(text: ', '),
+                      // 간호 선생님은 초록색
+                      TextSpan(text: name, style: nurse ? const TextStyle(color: Color(0xFF067A4C)) : null),
+                    ],
+                  ]),
                   key: ValueKey('class-teachers-${cls.id}'),
                   style: mcText(12, color: teachers.isEmpty ? Ds.gray400 : Ds.blue500, weight: FontWeight.w600),
                 ),
@@ -413,6 +443,8 @@ class _ResidentDetail extends ConsumerWidget {
     final r = repo.resident(residentId);
     final age = r.ageAt(repo.now());
     final logs = repo.logsOf(r.id);
+    // 내 담당 반이 아니면 (담당 반이 없을 때도 · 간호 선생님도) 고치는 버튼이 꺼진다.
+    final can = repo.editableClasses(me).contains(r.classId);
     Widget row(String k, String v) => Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -447,7 +479,7 @@ class _ResidentDetail extends ConsumerWidget {
               key: const Key('admin-edit-resident'),
               label: '정보 고치기',
               icon: Icons.edit_outlined,
-              onTap: () => showPcDialog<String>(
+              onTap: !can ? null : () => showPcDialog<String>(
                 context,
                 maxWidth: 560,
                 builder: (ctx) => Padding(
@@ -463,7 +495,7 @@ class _ResidentDetail extends ConsumerWidget {
               key: const Key('admin-archive-resident'),
               label: '아카이브로 보내기',
               icon: Icons.archive_outlined,
-              onTap: () async {
+              onTap: !can ? null : () async {
                 if (await _confirm(context, '${r.name} 별님을 아카이브로 보낼까요?', '퇴소로 기록되고 앱과 반 목록에서 보이지 않아요. 기록은 모두 남고 버튼 하나로 되돌릴 수 있어요.',
                     '아카이브로 보내기')) {
                   repo.archiveResident(r.id, by: me);
@@ -476,7 +508,7 @@ class _ResidentDetail extends ConsumerWidget {
             child: McBlueButton(
               label: '되돌리기 (다시 입소)',
               icon: Icons.unarchive_outlined,
-              onTap: () => repo.restoreResident(r.id, by: me),
+              onTap: !can ? null : () => repo.restoreResident(r.id, by: me),
             ),
           ),
       ]),
@@ -561,6 +593,27 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
     }
   }
 
+  /// 아카이브로 보내기 (로그인 · 모든 기능 정지) · 되돌리기. 기록은 그대로 남는다.
+  Future<void> _setArchived(Map<String, dynamic> u, bool archive) async {
+    final name = u['name'] as String, id = u['id'] as String;
+    final ok = archive
+        ? await _confirm(context, '$name 선생님을 아카이브로 보낼까요?',
+            '로그인할 수 없고 모든 기능이 멈춰요. 담당 반에서도 빠져요. 남긴 기록은 모두 남고 버튼 하나로 되돌릴 수 있어요.', '아카이브로 보내기')
+        : await _confirm(context, '$name 선생님을 되돌릴까요?', '다시 로그인할 수 있어요. 담당 반은 다시 정해 주세요.', '되돌리기');
+    if (!ok || !mounted) return;
+    final repo = ref.read(repoProvider);
+    final me = ref.read(currentUserProvider);
+    try {
+      await ref.read(memberApiProvider)!.update(id, status: archive ? 'archived' : 'approved');
+      if (archive && repo.allStaff.any((s) => s.id == id)) repo.setStaffClasses(id, const {}, by: me);
+      repo.logNote(me, '$name 선생님 ${archive ? '아카이브로 보냄' : '아카이브에서 되돌림'}');
+      if (mounted) showDsToast(context, archive ? '$name 선생님을 아카이브로 보냈어요' : '$name 선생님을 되돌렸어요');
+      await _load();
+    } catch (_) {
+      if (mounted) showDsToast(context, '처리하지 못했어요. 다시 해 주세요.', icon: Icons.error_outline_rounded, iconColor: Ds.red500);
+    }
+  }
+
   Future<void> _setAdmin(Map<String, dynamic> u, bool admin) async {
     try {
       await ref.read(memberApiProvider)!.update(u['id'] as String, admin: admin);
@@ -586,6 +639,10 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
     final pending = users?.where((u) => u['status'] == 'pending').toList() ?? const [];
     final approved = users?.where((u) => u['status'] == 'approved').toList() ?? const [];
     final rejected = users?.where((u) => u['status'] == 'rejected').toList() ?? const [];
+    final archived = users?.where((u) => u['status'] == 'archived').toList() ?? const [];
+    // 아카이브 · 되돌리기: 관리자 역할만. 관리자 역할인 계정은 admin 만.
+    bool canArchive(Map<String, dynamic> u) =>
+        repo.isManager(me) && u['id'] != me && u['id'] != 'admin' && (me == 'admin' || !repo.isManager(u['id'] as String));
     String classNames(Iterable ids) =>
         [for (final c in ids) repo.classes.where((x) => x.id == c).firstOrNull?.name].whereType<String>().join(', ');
 
@@ -626,6 +683,24 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
                     trailing: McGrayButton(label: '다시 승인', onTap: () => _decide(u, true)),
                   ),
               ],
+              if (archived.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                McCardTitle('아카이브 ${archived.length}명', icon: Icons.archive_outlined, size: 15),
+                const SizedBox(height: 10),
+                for (final u in archived)
+                  _UserCard(
+                    key: ValueKey('archived-${u['id']}'),
+                    title: '${u['name']}  (${u['id']})',
+                    sub: '사용 중지 · 로그인할 수 없어요',
+                    trailing: McBlueButton(
+                      key: ValueKey('unarchive-${u['id']}'),
+                      label: '되돌리기',
+                      icon: Icons.unarchive_outlined,
+                      height: 32,
+                      onTap: canArchive(u) ? () => _setArchived(u, false) : null,
+                    ),
+                  ),
+              ],
             ]),
     );
   }
@@ -636,40 +711,75 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
     final role = inRoster ? repo.staff(id).role : Role.care;
     final classes = repo.classesOf(id);
     final admin = u['admin'] == true;
+    // 관리자 역할(직종 관리자 · admin)만: 비밀번호 다시 정하기 · 관리자 페이지 권한. 관리자 역할은 admin 만 준다.
+    final manager = repo.isManager(me);
+    // 역할: admin 은 누구든, 관리자 역할은 관리자가 아닌 다른 선생님만. 내 역할은 스스로 못 바꾼다.
+    final canRole = id != 'admin' && (me == 'admin' || (manager && id != me && role != Role.office));
+    final canSwitch = manager && id != me && id != 'admin';
+    final roleName = role == Role.nurse ? '간호 선생님' : (role == Role.office ? '관리자' : '생활 선생님');
     return _UserCard(
       key: ValueKey('teacher-$id'),
       title: '${u['name']}  ($id)',
       sub: '담당 반: ${classes.isEmpty ? '없음 (모든 반이 보여요)' : classes.map((c) => repo.classOf(c).name).join(', ')}',
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (id != 'admin') ...[
-          DropdownButton<Role>(
-            key: ValueKey('role-$id'),
-            value: role == Role.nurse ? Role.nurse : (role == Role.office ? Role.office : Role.care),
-            underline: const SizedBox.shrink(),
-            items: const [
-              DropdownMenuItem(value: Role.care, child: Text('생활 선생님')),
-              DropdownMenuItem(value: Role.nurse, child: Text('간호 선생님')),
-              DropdownMenuItem(value: Role.office, child: Text('관리자')),
-            ],
-            onChanged: (r) {
-              if (r == null) return;
-              repo.ensureMember(id, u['name'] as String);
-              repo.setStaffRole(id, r, by: me);
-            },
-          ),
+        // 첫 관리자(admin) 줄의 버튼(담당 반 · 비밀번호)은 admin 본인에게만 보인다.
+        if (id != 'admin' || me == 'admin') ...[
+          // 역할: 바꿀 수 없는 사람에게는 글자로만 보인다 (누르는 모양이 아니다).
+          if (!canRole)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(roleName, key: ValueKey('role-text-$id'), style: mcText(13, color: Ds.gray700, weight: FontWeight.w600)),
+            )
+          else
+            DropdownButton<Role>(
+              key: ValueKey('role-$id'),
+              value: role == Role.nurse ? Role.nurse : (role == Role.office ? Role.office : Role.care),
+              underline: const SizedBox.shrink(),
+              items: [
+                const DropdownMenuItem(value: Role.care, child: Text('생활 선생님')),
+                const DropdownMenuItem(value: Role.nurse, child: Text('간호 선생님')),
+                if (me == 'admin' || role == Role.office) const DropdownMenuItem(value: Role.office, child: Text('관리자')),
+              ],
+              onChanged: (r) {
+                if (r == null) return;
+                repo.ensureMember(id, u['name'] as String);
+                repo.setStaffRole(id, r, by: me);
+              },
+            ),
           const SizedBox(width: 8),
           McGrayButton(
             key: ValueKey('classes-$id'),
             label: '담당 반',
             icon: Icons.meeting_room_outlined,
-            onTap: () async {
+            // 다른 선생님의 담당 반은 관리자 역할만 바꾼다 (내 담당 반은 스스로 바꾼다).
+            onTap: !manager && id != me ? null : () async {
               final picked = await _pickMany(context, '${u['name']} 선생님 담당 반', [for (final c in repo.classes) (c.id, c.name)], classes);
               if (picked == null) return;
               repo.ensureMember(id, u['name'] as String);
               repo.setStaffClasses(id, picked, by: me);
             },
           ),
-          const SizedBox(width: 8),
+          // 내 카드: 내 비밀번호 바꾸기. 다른 선생님 비밀번호 다시 정하기는 관리자 역할에게만 보인다.
+          if (id == me) ...[
+            const SizedBox(width: 8),
+            McGrayButton(
+              key: ValueKey('password-$id'),
+              label: '비밀번호',
+              icon: Icons.lock_outline_rounded,
+              onTap: () async {
+                final ok = await showPasswordDialog(
+                  context,
+                  title: '비밀번호 바꾸기',
+                  note: '바꾸면 다른 기기에서는 다시 로그인해야 해요.',
+                  askCurrent: true,
+                  submit: ref.read(memberApiProvider)!.changeMyPassword,
+                );
+                if (ok && mounted) showDsToast(context, '비밀번호를 바꿨어요');
+              },
+            ),
+          ],
+          if (id != me && manager) const SizedBox(width: 8),
+          if (id != me && manager)
           McGrayButton(
             key: ValueKey('password-$id'),
             label: '비밀번호',
@@ -687,13 +797,28 @@ class _PcTeachersPageState extends ConsumerState<PcTeachersPage> {
               showDsToast(context, '${u['name']} 선생님 비밀번호를 다시 정했어요');
             },
           ),
+          if (manager && id != me && (me == 'admin' || role != Role.office)) ...[
+            const SizedBox(width: 8),
+            McGrayButton(
+              key: ValueKey('archive-$id'),
+              label: '아카이브',
+              icon: Icons.archive_outlined,
+              onTap: () => _setArchived(u, true),
+            ),
+          ],
           const SizedBox(width: 12),
         ],
         Text('관리자 페이지', style: mcText(12, color: Ds.gray600)),
-        Switch(
-          key: ValueKey('admin-$id'),
-          value: admin,
-          onChanged: id == me ? null : (v) => _setAdmin(u, v),
+        // 못 바꾸는 스위치는 색은 그대로 두고 눌리지만 않게 한다.
+        IgnorePointer(
+          ignoring: !canSwitch,
+          child: Switch(
+            key: ValueKey('admin-$id'),
+            value: admin,
+            onChanged: (v) {
+              if (canSwitch) _setAdmin(u, v);
+            },
+          ),
         ),
       ]),
     );

@@ -111,6 +111,47 @@ Widget _headRow(List<Widget> children) => FontCap(maxStep: 1, child: Row(childre
 /// 할 일 줄의 머리: 옆에 [완료] 단추가 있어 더 좁다. 글자를 키우지 않는다.
 Widget _todoHeadRow(List<Widget> children) => FontCap(maxStep: 0, child: Row(children: children));
 
+/// 별님 기록 카드의 머리줄: 반 꼬리표 · 사진 · 별님 이름 · "담임 누구, 누구". 관찰 기록 · 체온 카드가 같이 쓴다.
+/// 이름이 먼저 자리를 잡고, 남는 자리에 담임 (좁으면 담임부터 … 로 줄어든다).
+Widget _residentHead({
+  required String classTag,
+  required String name,
+  required String sub,
+  Widget? avatar,
+  VoidCallback? onName,
+}) =>
+    Expanded(
+      child: Row(children: [
+        _tagBox(DsTag(classTag)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 6)),
+                child: _NameLink(
+                  name,
+                  leading: avatar,
+                  onTap: onName,
+                  style: const TextStyle(fontSize: T.body, height: 1.43, fontWeight: FontWeight.w700, color: Ds.gray900),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                // 이름(14)과 글줄 높이를 같게 두어 두 글자가 한 줄에 나란히 놓이게 한다.
+                child: Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: T.caption, height: 20 / 12, color: Ds.gray500),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+
 /// 이름 글자를 누를 수 있게 (별님카드로).
 class _NameLink extends StatelessWidget {
   const _NameLink(this.text, {required this.style, this.onTap, this.leading});
@@ -719,11 +760,15 @@ class VitalFeedCard extends StatelessWidget {
     this.onTap,
     this.unread = false,
     this.avatar,
+    this.teachers = '',
   });
   final String classTag;
   final String name;
   final Widget? avatar;
   final String timeText;
+
+  /// 이름 옆 글. 예: '담임 이수진, 김하늘'
+  final String teachers;
 
   /// '37.6°C'
   final String tempText;
@@ -758,19 +803,7 @@ class VitalFeedCard extends StatelessWidget {
       children: [
         _headRow(
           [
-            _tagBox(DsTag(classTag)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _NameLink(
-                  name,
-                  leading: avatar,
-                  onTap: onName,
-                  style: const TextStyle(fontSize: T.bodyLg, height: 1.5, fontWeight: FontWeight.w700, color: Ds.gray900),
-                ),
-              ),
-            ),
+            _residentHead(classTag: classTag, name: name, sub: teachers, avatar: avatar, onName: onName),
             _TimeText(timeText, unread: unread),
           ],
         ),
@@ -1177,7 +1210,7 @@ class ObservationFeedCard extends StatelessWidget {
   /// 아래 줄 ("확인해 주세요" 등).
   final Widget? footer;
 
-  /// 쓴 사람 이름. 예: '최민호'
+  /// 이름 옆 글. 예: '담임 이수진, 김하늘' (별님카드와 같다)
   final String author;
   final String timeText;
   final String body;
@@ -1193,33 +1226,7 @@ class ObservationFeedCard extends StatelessWidget {
       children: [
         _headRow(
           [
-            _tagBox(DsTag(classTag)),
-            const SizedBox(width: 6),
-            // 이름이 먼저 자리를 잡고, 남는 자리에 글쓴이 (좁으면 글쓴이부터 … 로 줄어든다).
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) => Row(children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 6)),
-                    child: _NameLink(
-                      name,
-                      leading: avatar,
-                      onTap: onName,
-                      style: const TextStyle(fontSize: T.body, height: 1.43, fontWeight: FontWeight.w700, color: Ds.gray900),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: T.caption, height: 1.33, color: Ds.gray500),
-                    ),
-                  ),
-                ]),
-              ),
-            ),
+            _residentHead(classTag: classTag, name: name, sub: author, avatar: avatar, onName: onName),
             _TimeText(timeText, unread: unread),
             if (onMore != null) PostMoreButton(onTap: onMore!),
           ],

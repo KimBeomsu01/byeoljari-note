@@ -35,7 +35,7 @@ class ResidentProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = resident;
     final cls = repo.classOf(r.classId);
-    final homeroom = repo.staff(cls.homeroomId);
+
     final total = recordTotalOf(repo, r.id);
     final since = total.since;
     final age = r.ageAt(now);
@@ -80,7 +80,7 @@ class ResidentProfileCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text('${cls.name} · 담임 ${homeroom.name}',
+                Text('${cls.name} · 담임 ${repo.teacherNamesOf(cls.id)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: T.label, height: 1.5, color: Ds.gray600)),

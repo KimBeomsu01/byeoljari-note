@@ -231,7 +231,7 @@ function profileCard(r) {
         <span class="img">${p ? `<img src="${esc(photoUrl(p.url))}" alt="" decoding="async">` : esc(shortName(r.name))}</span>
         <span class="cam">${icon('photo_camera_rounded', 13)}</span></button>
       <div class="grow"><div class="pname ell">${esc(r.name)}${ageSex ? `<small>${esc(ageSex)}</small>` : ''}</div>
-        <div class="pcls ell">${esc(cls.name)} · 담임 ${esc(homeroom.name)}</div></div>
+        <div class="pcls ell">${esc(cls.name)} · 담임 ${esc(repo.teacherNamesOf(cls.id))}</div></div>
       <div style="margin-left:8px;display:flex;flex-direction:column;align-items:flex-end"><span class="ptotal num">총 ${total.count}건</span>
         ${since ? `<span class="psince num">${String(since.getFullYear() % 100).padStart(2, '0')}.${String(since.getMonth() + 1).padStart(2, '0')} ~</span>` : ''}</div>
     </div>

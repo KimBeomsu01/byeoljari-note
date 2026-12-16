@@ -607,6 +607,13 @@ class RegMedStore extends ChangeNotifier {
     return out..sort((a, b) => a.refDue.compareTo(b.refDue));
   }
 
+  /// 오늘 약을 모두 완료한 별님 (남은 약이 없고, 마지막 완료가 오늘이다). 목록 맨 아래에 따로 보여서 다시 열고 돌려보낼 수 있다.
+  /// 하루만 보인다: 밤 12시가 지나면 비워진다.
+  List<String> allDoneIds(Iterable<String> residentIds) => [
+        for (final id in residentIds)
+          if (activeOf(id).isEmpty && doneOf(id).any((x) => dayOf(x.doneAt!.toLocal()) == today)) id,
+      ];
+
   /// 2주 안에 떨어지는 별님 수 (메뉴 · 인수인계 블록의 숫자).
   int urgentCount(Iterable<String> residentIds) => rows(residentIds).where((r) => r.urgent).length;
 

@@ -166,6 +166,13 @@ Future<void> waitToast(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// 뒤로 가기 (고친 것이 있으면 저장하고 나간다).
+Future<void> backSave(WidgetTester tester) async {
+  await tester.pump(); // 방금 적은 것이 화면에 반영된 뒤에
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
 Future<void> tapKey(WidgetTester tester, String key) async {
   final f = find.byKey(Key(key));
   await tester.ensureVisible(f);
@@ -392,7 +399,7 @@ void main() {
     // 아직 저장 전.
     expect(h.store.items.firstWhere((x) => x.id == vita.id).days, 30);
 
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     final saved = h.store.items.firstWhere((x) => x.id == vita.id);
     expect([saved.name, saved.days], ['비타민디정 2000IU', 60]);
     expect(h.store.items.firstWhere((x) => x.id == levo.id).important, false);
@@ -403,7 +410,7 @@ void main() {
     await waitToast(tester);
   });
 
-  testWidgets('정기약 화면: [+ 약 추가하기]로 직접 적고, 저장하지 않고 나가면 물어본다', (tester) async {
+  testWidgets('정기약 화면: [+ 약 추가하기]로 직접 적고, 뒤로 가면 저장된다', (tester) async {
     final h = await pumpApp(tester, seed: mockData);
     final r = h.res(2);
     await openDetail(tester, r);
@@ -417,13 +424,9 @@ void main() {
     await tester.enterText(nameField, '마그밀정 500mg');
     await tester.pump();
 
-    // 뒤로: 물어본다. [취소]면 그대로.
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('저장하지 않고 닫을까요?'), findsOneWidget);
-    await tester.tap(find.text('취소'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RegMedDetailScreen), findsOneWidget);
+    // [저장] 단추는 없다.
+    expect(find.byKey(const Key('regmed-save')), findsNothing);
+    expect(find.text('저장'), findsNothing);
 
     final line = find.byWidgetPredicate((w) => w is TextField && w.controller?.text == '마그밀정 500mg');
     final id = (tester.widget<TextField>(line).key! as ValueKey<String>).value.replaceFirst('regmed-name-', '');
@@ -435,11 +438,39 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextField>(find.byKey(Key('regmed-days-$id'))).controller!.text, '7');
 
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     expect(h.store.items.length, before + 1);
     final added = h.store.items.last;
     expect([added.name, added.days, added.docId, added.receivedOn, added.residentId], ['마그밀정 500mg', 7, null, '2026-12-16', r.id]);
+    // 목록으로 돌아와 있고, "저장했어요"는 화면 아래쪽에 뜬다 (위쪽 뒤로 가기 단추를 가리지 않는다).
+    expect(find.byType(RegMedDetailScreen), findsNothing);
+    final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(tester.getCenter(find.text('저장했어요')).dy, greaterThan(height * 0.7));
     await waitToast(tester);
+    expect(find.text('저장했어요'), findsNothing);
+  });
+
+  testWidgets('정기약 화면: 고친 것이 없으면 뒤로 가도 저장하지 않고, 저장이 안 되면 까닭을 알리고 묻는다', (tester) async {
+    final h = await pumpApp(tester, seed: mockData);
+    final r = h.res(2);
+    await openDetail(tester, r);
+    await backSave(tester);
+    expect(find.byType(RegMedDetailScreen), findsNothing);
+    expect(find.text('저장했어요'), findsNothing);
+
+    // 예약 날짜 없이 병원 이름만 적으면 저장할 수 없다.
+    await tapKey(tester, 'regmed-row-${r.id}');
+    await tester.ensureVisible(find.byKey(const Key('regmed-plan-hospital')));
+    await tester.enterText(find.byKey(const Key('regmed-plan-hospital')), '새봄의원');
+    await backSave(tester);
+    expect(find.text('저장하지 못했어요'), findsOneWidget);
+    expect(find.text('예약 날짜를 골라 주세요.'), findsOneWidget);
+    await tapKey(tester, 'regmed-leave-stay');
+    expect(find.byType(RegMedDetailScreen), findsOneWidget);
+    await backSave(tester);
+    await tapKey(tester, 'regmed-leave-ok');
+    expect(find.byType(RegMedDetailScreen), findsNothing);
+    expect(h.store.plans.containsKey(r.id), isFalse);
   });
 
   testWidgets('완료는 묻지 않고 바로, 완료한 약 보기에서 돌려보내기', (tester) async {
@@ -487,7 +518,7 @@ void main() {
     expect(find.text('12월 20일 (일)'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('regmed-plan-hospital')));
     await tester.enterText(find.byKey(const Key('regmed-plan-hospital')), ' 새봄의원 ');
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     expect([h.store.plans[r.id]!.date, h.store.plans[r.id]!.hospital, h.store.plans[r.id]!.by], ['2026-12-20', '새봄의원', nurse]);
     await waitToast(tester);
     expect(find.descendant(of: find.byKey(Key('regmed-row-${r.id}')), matching: find.text('12/20 새봄의원 예약')), findsOneWidget);
@@ -498,7 +529,7 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('regmed-plan-hospital'))).controller!.text, '새봄의원');
     await tapKey(tester, 'regmed-plan-clear');
     expect(find.text('날짜 고르기'), findsOneWidget);
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     expect(h.store.plans.containsKey(r.id), isFalse);
     await waitToast(tester);
     expect(find.byKey(Key('regmed-plan-${r.id}')), findsNothing);
@@ -606,7 +637,7 @@ void main() {
     // 병원 칸에 예약할 때 쓴 이름이 들어 있다. 고쳐서 저장할 수 있다.
     expect(tester.widget<TextField>(find.byKey(const Key('regmed-hospital'))).controller!.text, '새봄의원');
     await tester.enterText(find.byKey(const Key('regmed-hospital')), '새봄내과');
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     expect(h.store.latestDocOf(r.id)!.hospital, '새봄내과');
     await waitToast(tester);
   });
@@ -631,7 +662,7 @@ void main() {
     final nameField = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == '약품명 (안 써도 돼요)');
     expect(nameField, findsOneWidget);
     await tester.enterText(nameField, '타이레놀');
-    await tapKey(tester, 'regmed-save');
+    await backSave(tester);
     expect(h.store.activeOf(r.id).single.name, '타이레놀');
     await waitToast(tester);
   });

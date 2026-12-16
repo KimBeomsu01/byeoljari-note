@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/class_guard.dart';
 import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
@@ -338,6 +339,7 @@ class _EntryDetailScreenState extends ConsumerState<EntryDetailScreen> {
           Row(children: [
             Expanded(
               child: DsButton('다시 재기', kind: DsButtonKind.gray, icon: Icons.thermostat_rounded, height: 52, expand: true, onPressed: () {
+                if (blockedWithoutClass(context, ref)) return;
                 Navigator.of(context).pop();
                 ref.read(quickTempProvider.notifier).openFor(m.residentId);
               }),

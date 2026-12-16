@@ -119,7 +119,50 @@ void main() {
       expect(find.descendant(of: card, matching: find.text('확인했어요')), findsNothing);
     });
 
-    testWidgets('복약 가이드: 생활 선생님은 보기만, 간호 선생님은 [블록 추가하기] → 글', (tester) async {
+    testWidgets('복약 가이드 편집 창: 사진을 붙이면 커서 자리에 들어가고, 저장하면 블록 하나로 보인다', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = InMemoryRepository(dataset: Dataset.demo, clock: () => clock);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          repoProvider.overrideWith((_) => repo),
+          screenKindProvider.overrideWithValue('mobile'),
+          currentUserProvider.overrideWith((_) => nurse),
+          photoPickerProvider.overrideWithValue(({bool camera = false}) async => 'data:image/png;base64,AAAA'),
+          photoUploadProvider.overrideWithValue((dataUrl) async => 'face:1'),
+        ],
+        child: MaterialApp(theme: buildTheme(), home: const MedGuideScreen()),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('med-add-block')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('med-add-text')), findsNothing, reason: '글 · 사진 · PDF 고르는 메뉴는 없다');
+      final field = find.byKey(const Key('med-block-text'));
+      await tester.enterText(field, '아침 약\n저녁 약');
+      // 커서를 첫 줄 끝에 두고 사진을 붙인다
+      tester.widget<TextField>(field).controller!.selection = const TextSelection.collapsed(offset: 4);
+      await tester.tap(find.byKey(const Key('med-attach-image')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNWidgets(2), reason: '글 칸이 둘로 나뉜다');
+      await tester.tap(find.byKey(const Key('med-block-save')));
+      await tester.pumpAndSettle();
+      final blocks = repo.medGuideBlocks;
+      expect([for (final b in blocks) b.type], [MedBlockType.text, MedBlockType.image, MedBlockType.text]);
+      expect(blocks.first.text, '아침 약');
+      expect(blocks.last.text, '저녁 약');
+      expect(blocks[1].url, 'face:1');
+      expect({for (final b in blocks) b.group}.length, 1, reason: '한 블록의 조각들');
+      expect(blocks.first.group, isNotNull);
+      expect(find.text('글 · 파일'), findsOneWidget, reason: '화면에는 블록 하나');
+
+      // 저장한 모양 그대로 다시 읽는다
+      final again = InMemoryRepository(snapshot: repo.toSnapshot());
+      expect([for (final b in again.medGuideBlocks) b.group], [for (final b in blocks) b.group]);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('복약 가이드: 생활 선생님은 보기만, 간호 선생님은 [블록 추가하기] → 바로 글 쓰는 창', (tester) async {
       final h = await pumpHandover(tester);
       await tester.tap(find.byType(MedGuideTile));
       await tester.pumpAndSettle();
@@ -131,8 +174,6 @@ void main() {
       h.container.read(currentUserProvider.notifier).state = nurse;
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('med-add-block')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('med-add-text')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('med-block-text')), '아침 약은 식후 30분에 드려요.\n해열제는 간호 선생님께 먼저 물어봐 주세요.');
       await tester.tap(find.byKey(const Key('med-block-save')));

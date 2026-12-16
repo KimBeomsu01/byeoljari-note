@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/class_guard.dart';
 import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
@@ -69,6 +70,7 @@ class ShiftSheet extends ConsumerWidget {
                   label: '${repo.classOf(r.classId).name} ${r.name}',
                   selected: false,
                   onTap: () {
+                    if (blockedWithoutClass(context, ref)) return;
                     Navigator.of(context).pop();
                     ref.read(quickTempProvider.notifier).openFor(r.id);
                   },

@@ -84,7 +84,8 @@ export function confirmBar(e) {
   const status = waiting.length ? `${waiting.join(' · ')} 확인 전` : '모두 확인했어요';
   const isTarget = targets.has(me) && !confirmed;
   let btn = '';
-  if (e.authorId !== me) {
+  // 쓴 사람과 간호 선생님에게는 [확인했어요]가 없다
+  if (e.authorId !== me && repo.isHomeroomRole(me)) {
     btn = confirmed
       ? `<span class="btn h36 sm" style="margin-left:4px;color:var(--g500);background:var(--g100)">${icon('check_rounded', 15)}<span>확인함</span></span>`
       : `<span class="mark-wrap"><button class="btn h36 violet press" style="font-size:var(--f12);padding:0 16px" data-act="confirm" data-id="${esc(e.id)}">${icon('check_rounded', 16)}<span>확인했어요</span></button>${isTarget ? '<span class="mark" aria-label="확인 필요">!</span>' : ''}</span>`;

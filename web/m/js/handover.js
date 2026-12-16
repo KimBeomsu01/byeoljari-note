@@ -124,12 +124,13 @@ function feedCard(e, now) {
     const judge = !m ? '' : (m.voidedAt ? '무효' : diffWords(diff));
     const color = !m || m.voidedAt ? 'var(--g500)' : deviationColor(base.sideOf(m.value));
     return `<article class="card tap press" data-act="open-entry" data-id="${id}">
-      <div class="row fz1">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:8px"></span>
-        <span class="grow" style="display:flex">${rid ? nameLink(rid, 28, 16, 1.5, e.id) : ''}</span>${timeText(time, unread)}</div>
+      <div class="row fz1">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:6px"></span>
+        ${rid ? nameLink(rid, 24, 14, 1.43, e.id) : ''}<span style="width:6px"></span>
+        <span class="grow ell" style="font-size:var(--f12);line-height:1.67;color:var(--g500)">${cls ? '담임 ' + esc(repo.teacherNamesOf(cls.id)) : ''}</span>${timeText(time, unread)}</div>
       <div class="vital-box"><div class="grow row" style="align-items:baseline;overflow:hidden">
         <span class="v ${m?.voidedAt ? 'void' : ''}">${m ? fmtC(m.value) : '-'}</span><span class="j" style="color:${color}">${esc(judge)}</span></div>
         <span class="s">${base ? `평소 ${fmtC(base.value)}` : ''}</span></div>
-      ${rid ? `<div class="foot right"><button class="btn h36 violet press" style="font-size:var(--f12)" data-act="remeasure" data-rid="${esc(rid)}" data-id="${id}">${icon('thermostat_rounded', 16)}<span>재측정하기</span></button></div>` : ''}
+      ${rid && m && repo.latestOf(rid)?.id === m.id ? `<div class="foot right"><button class="btn h36 violet press" style="font-size:var(--f12)" data-act="remeasure" data-rid="${esc(rid)}" data-id="${id}">${icon('thermostat_rounded', 16)}<span>재측정하기</span></button></div>` : ''}
     </article>`;
   }
 
@@ -159,7 +160,7 @@ function feedCard(e, now) {
   return `<article class="card tap press" data-act="open-entry" data-id="${id}">
     <div class="row fz1">${cls ? `<span class="tag">${esc(cls.name)}</span>` : ''}<span style="width:6px"></span>
       ${rid ? nameLink(rid, 24, 14, 1.43, e.id) : ''}<span style="width:6px"></span>
-      <span class="grow ell" style="font-size:var(--f12);line-height:1.33;color:var(--g500)">${esc(author.name)}</span>${timeText(time, unread)}${more}</div>
+      <span class="grow ell" style="font-size:var(--f12);line-height:1.67;color:var(--g500)">${cls ? '담임 ' + esc(repo.teacherNamesOf(cls.id)) : esc(author.name)}</span>${timeText(time, unread)}${more}</div>
     <div class="quote">"${esc(e.body ?? '')}"</div>
     ${e.needsConfirm ? `<div class="foot">${confirmBar(e)}</div>` : ''}</article>`;
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/class_guard.dart';
 import 'core/ds.dart';
 import 'core/font_scale.dart';
 import 'core/password_dialog.dart';
@@ -221,6 +222,8 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
         },
         onQuick: () {
           HapticFeedback.lightImpact();
+          // 담당 반이 없으면 체온을 잴 수 없다 (열려 있는 것을 닫는 것은 된다).
+          if (!ref.read(quickTempProvider).open && blockedWithoutClass(context, ref)) return;
           ref.read(quickTempProvider.notifier).toggle();
         },
       ),
@@ -456,7 +459,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                   ),
                 ],
                 ],
-                if (repo.memberMode && memberApi != null && me != 'admin') ...[
+                if (repo.memberMode && memberApi != null) ...[
                   const SizedBox(height: 24),
                   DsButton(
                     '비밀번호 바꾸기',
@@ -479,7 +482,7 @@ Future<void> showProfileSheet(BuildContext context, WidgetRef ref) {
                   ),
                 ],
                 if (logout != null) ...[
-                  SizedBox(height: repo.memberMode ? (memberApi != null && me != 'admin' ? 10 : 24) : 8),
+                  SizedBox(height: repo.memberMode ? (memberApi != null ? 10 : 24) : 8),
                   DsButton(
                     '로그아웃',
                     kind: DsButtonKind.outline,

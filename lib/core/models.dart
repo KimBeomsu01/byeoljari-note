@@ -1310,7 +1310,7 @@ class RosterLog {
 enum MedBlockType { text, image, pdf }
 
 class MedGuideBlock {
-  const MedGuideBlock({required this.id, required this.type, this.text = '', this.url, this.name});
+  const MedGuideBlock({required this.id, required this.type, this.text = '', this.url, this.name, this.group, this.width});
   final String id;
   final MedBlockType type;
 
@@ -1323,16 +1323,25 @@ class MedGuideBlock {
   /// 올린 파일 이름 (PDF).
   final String? name;
 
-  MedGuideBlock copyWith({String? text, String? url, String? name}) =>
-      MedGuideBlock(id: id, type: type, text: text ?? this.text, url: url ?? this.url, name: name ?? this.name);
+  /// 한 블록(문서 한 덩이)을 이루는 조각들이 같이 갖는 표. 나란히 놓인 같은 group 의 조각이 화면에서 블록 하나로 보인다.
+  /// 없으면(예전 자료) 조각 하나가 블록 하나다.
+  final String? group;
 
-  Map<String, Object?> toJson() => {'id': id, 'type': type.name, 'text': text, 'url': url, 'name': name};
+  /// 사진 · PDF의 폭 (블록 폭에 대한 %, 20~100). 없으면 꽉 채운다.
+  final int? width;
+
+  MedGuideBlock copyWith({String? text, String? url, String? name}) =>
+      MedGuideBlock(id: id, type: type, text: text ?? this.text, url: url ?? this.url, name: name ?? this.name, group: group, width: width);
+
+  Map<String, Object?> toJson() => {'id': id, 'type': type.name, 'text': text, 'url': url, 'name': name, if (group != null) 'group': group, if (width != null) 'width': width};
   factory MedGuideBlock.fromJson(Map<String, Object?> j) => MedGuideBlock(
         id: j['id'] as String,
         type: _enum(MedBlockType.values, j['type']),
         text: j['text'] as String? ?? '',
         url: j['url'] as String?,
         name: j['name'] as String?,
+        group: j['group'] as String?,
+        width: (j['width'] as num?)?.toInt(),
       );
 }
 

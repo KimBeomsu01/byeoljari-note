@@ -242,6 +242,10 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
     ];
     final urgent = [for (final r in rows) if (r.urgent) r];
     final rest = [for (final r in rows) if (!r.urgent) r];
+    final allDone = [
+      for (final id in store.allDoneIds(byId.keys))
+        if (q.isEmpty || byId[id]!.name.replaceAll(' ', '').contains(q)) id,
+    ];
 
     Widget body;
     if (!store.loaded) {
@@ -288,6 +292,37 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
             ),
           ),
           if (!_folded) for (final row in rest) card(row),
+          // 약을 모두 완료한 별님: 목록에서 사라지지 않고 여기 남는다 (눌러서 다시 보고 돌려보낸다).
+          if (allDone.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            _GroupTitle(key: const Key('regmed-group-done'), text: '모두 완료했어요 ${allDone.length}명', dot: Ds.gray300),
+            for (final id in allDone)
+              Container(
+                key: ValueKey('regmed-row-$id'),
+                height: 72,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration:
+                    BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Ds.gray200)),
+                child: Row(children: [
+                  ResidentCircle(label: byId[id]!.shortName, url: repo.profilePhotoOf(id)?.url, size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(byId[id]!.name, style: mcText(15, weight: FontWeight.w700)),
+                      Text(repo.classOf(byId[id]!.classId).name, style: mcText(12, color: Ds.gray500)),
+                    ]),
+                  ),
+                  PcRegPill(
+                    key: ValueKey('regmed-done-$id'),
+                    label: '완료한 약 ${store.doneOf(id).length}개 보기',
+                    bg: Ds.gray100,
+                    fg: Ds.gray700,
+                    onTap: () => showRegDetailDialog(context, resident: byId[id]!),
+                  ),
+                ]),
+              ),
+          ],
         ]);
       });
     }

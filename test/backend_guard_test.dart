@@ -1,6 +1,7 @@
 // 서버 저장 검사(backend/guard.dart)가 앱이 실제로 저장하는 자료는 받고, 조작한 자료는 막는지.
 import 'dart:convert';
 
+import 'package:byeoljari_note/core/models.dart';
 import 'package:byeoljari_note/core/repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,5 +51,41 @@ void main() {
     (((next['roster'] as Map)['residents'] as List).first as Map)['name'] = '바꾼 이름';
     expect(check(next), isNotNull);
     expect(check(next, by: 'admin', admin: true), isNull);
+  });
+
+  test('관리자 역할은 admin 만 준다 (관리자 페이지 권한이 있어도 · 관리자 역할이어도 안 된다)', () {
+    final r = open();
+    r.setStaffRole(me, Role.office, by: 'admin');
+    final next = saved(r);
+    expect(check(next, by: 'park_jieun', admin: true), isNotNull);
+    expect(check(next, by: 'admin', admin: true), isNull);
+    // 관리자 역할을 받은 사람도 다른 사람을 관리자로 만들지 못한다
+    old = next as Map<String, Object?>;
+    final r2 = open();
+    r2.setStaffRole('park_jieun', Role.office, by: me);
+    expect(check(saved(r2), admin: true), isNotNull);
+    // 관리자 페이지 권한만 있는 사람: 내 담당 반은 바꾸지만 다른 선생님의 담당 반은 못 바꾼다
+    final c1 = open();
+    c1.setStaffClasses('park_jieun', {'milkyway'}, by: 'park_jieun');
+    expect(check(saved(c1), by: 'park_jieun', admin: true), isNull);
+    final c2 = open();
+    c2.setStaffClasses('lee_sujin', {'whale'}, by: 'park_jieun');
+    expect(check(saved(c2), by: 'park_jieun', admin: true), isNotNull);
+    expect(check(saved(c2), admin: true), isNull); // 관리자 역할(kim_haneul)은 된다
+    // 관리자 페이지 권한만 있는 사람은 역할을 아예 못 바꾼다 (남의 것도 · 내 것도)
+    final r4 = open();
+    r4.setStaffRole('lee_sujin', Role.nurse, by: 'park_jieun');
+    expect(check(saved(r4), by: 'park_jieun', admin: true), isNotNull);
+    final r5 = open();
+    r5.setStaffRole('park_jieun', Role.care, by: 'park_jieun');
+    r5.setStaffRole('park_jieun', Role.nurse, by: 'park_jieun');
+    final own = saved(r5);
+    if (!identical(own, null) && jsonEncode(own) != jsonEncode(saved(open()))) {
+      expect(check(own, by: 'park_jieun', admin: true), isNotNull);
+    }
+    // 다른 직종으로 바꾸는 것은 된다
+    final r3 = open();
+    r3.setStaffRole('park_jieun', Role.nurse, by: me);
+    expect(check(saved(r3), admin: true), isNull);
   });
 }

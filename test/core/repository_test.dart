@@ -12,6 +12,7 @@ InMemoryRepository demo({SnapshotStore? store, String? snapshot}) =>
     InMemoryRepository(dataset: Dataset.demo, store: store, snapshot: snapshot, clock: () => clockAt);
 
 void main() {
+  classRuleTests();
   test('본 사람 수: 같은 사람은 몇 번 봐도 1, 최대는 그 반 담당 선생님 수', () {
     final repo = demo();
     final e = repo.entries.firstWhere((x) => x.residentId != null && x.isPost);
@@ -221,5 +222,72 @@ void main() {
     expect(repo.doneCallsOn(clockAt), done);
     final again = demo(snapshot: repo.toSnapshot());
     expect(again.callById(call.id).isCanceled, isTrue);
+  });
+}
+
+// ── 담당 반
+void classRuleTests() {
+  test('담당 반이 없는 생활관 선생님: 모든 반이 보이지만 기록 · 고치기는 못 한다', () {
+    final repo = demo();
+    final t = repo.addStaff(name: '새선생', role: Role.care).id;
+    final all = {for (final c in repo.classes) c.id};
+    expect(repo.hasNoClass(t), isTrue);
+    expect(repo.myClasses(t), all);
+    expect(repo.measurableClasses(t), isEmpty);
+    expect(repo.editableClasses(t), isEmpty);
+    expect(repo.adminVisibleClasses(t), all);
+    expect(repo.classDenied(t)!.title, '담당 반이 없어요');
+    expect(repo.classDenied(t)!.body, contains('관리자에게 문의'));
+
+    // 담당 반을 받으면 그 반만 보이고 기록한다. 다른 반 별님은 추가하거나 고치지 못한다.
+    repo.setStaffClasses(t, {'milkyway'}, by: 'system');
+    expect(repo.hasNoClass(t), isFalse);
+    expect(repo.myClasses(t), {'milkyway'});
+    expect(repo.measurableClasses(t), {'milkyway'});
+    expect(repo.classDenied(t), isNull);
+    expect(repo.classDenied(t, 'milkyway'), isNull);
+    expect(repo.adminVisibleClasses(t), {'milkyway'});
+    expect(repo.classDenied(t, 'whale')!.title, '내 담당 반이 아니에요');
+  });
+
+  test('관리자(사무)는 담당 반이 없어도 모든 반을 기록하고 고친다', () {
+    final repo = demo();
+    final all = {for (final c in repo.classes) c.id};
+    final s = repo.addStaff(name: '새사람', role: Role.office).id;
+    expect(repo.hasNoClass(s), isFalse);
+    expect(repo.measurableClasses(s), all);
+    expect(repo.editableClasses(s), all);
+    expect(repo.classDenied(s, 'whale'), isNull);
+    expect(repo.isManager(s), isTrue);
+    expect(repo.isManager('admin'), isTrue);
+  });
+
+  test('간호 선생님: 담당 반이 없으면 모든 반, 정하면 그 반만 보고 기록한다. 별님 정보는 고치지 않는다', () {
+    final repo = demo();
+    final all = {for (final c in repo.classes) c.id};
+    final n = repo.addStaff(name: '새간호', role: Role.nurse).id;
+    expect(repo.hasNoClass(n), isFalse);
+    expect(repo.myClasses(n), all);
+    expect(repo.measurableClasses(n), all);
+    expect(repo.adminVisibleClasses(n), all);
+    expect(repo.editableClasses(n), isEmpty);
+    expect(repo.classDenied(n), isNull);
+    expect(repo.isManager(n), isFalse);
+
+    repo.setStaffClasses(n, {'milkyway'}, by: 'system');
+    expect(repo.myClasses(n), {'milkyway'});
+    expect(repo.measurableClasses(n), {'milkyway'});
+    expect(repo.adminVisibleClasses(n), {'milkyway'});
+    expect(repo.editableClasses(n), isEmpty);
+    expect(repo.classDenied(n, 'milkyway'), isNotNull);
+  });
+
+  test('반 담임 선생님 이름은 이름순으로 모두 나열한다 (간호 · 관리자 역할은 뺀다)', () {
+    final repo = demo();
+    expect(repo.teacherNamesOf('milkyway'), '김하늘, 이수진');
+    repo.setStaffRole('lee_sujin', Role.nurse, by: 'system');
+    expect(repo.teacherNamesOf('milkyway'), '김하늘');
+    final c = repo.addClass(name: '새 반');
+    expect(repo.teacherNamesOf(c.id), '없음');
   });
 }

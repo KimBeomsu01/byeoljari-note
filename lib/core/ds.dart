@@ -278,13 +278,15 @@ class ExampleWrap extends StatelessWidget {
 }
 
 /// 위에서 내려오는 토스트 (Toast). 잠깐 보였다가 사라진다.
-void showDsToast(BuildContext context, String text, {IconData icon = Icons.check_circle, Color iconColor = Ds.green500}) {
+/// [bottom]: 화면 아래쪽에 띄운다 (위쪽의 뒤로 가기 단추를 가리지 않게).
+void showDsToast(BuildContext context, String text, {IconData icon = Icons.check_circle, Color iconColor = Ds.green500, bool bottom = false}) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
   late OverlayEntry entry;
   entry = OverlayEntry(
     builder: (ctx) => Positioned(
-      top: MediaQuery.paddingOf(ctx).top + 16,
+      top: bottom ? null : MediaQuery.paddingOf(ctx).top + 16,
+      bottom: bottom ? MediaQuery.paddingOf(ctx).bottom + 24 : null,
       left: 16,
       right: 16,
       child: Center(
@@ -293,7 +295,7 @@ void showDsToast(BuildContext context, String text, {IconData icon = Icons.check
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
             duration: const Duration(milliseconds: 180),
-            builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, -8 * (1 - v)), child: child)),
+            builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, (bottom ? 8 : -8) * (1 - v)), child: child)),
             child: Material(
               color: Ds.gray900,
               borderRadius: BorderRadius.circular(16),

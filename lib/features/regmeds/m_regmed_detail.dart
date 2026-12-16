@@ -1,9 +1,9 @@
-// 별님 한 명의 정기약 (휴대폰): 약 줄을 그 자리에서 고치고 [저장].
+// 별님 한 명의 정기약 (휴대폰): 약 줄을 그 자리에서 고친다. [저장] 단추는 없고, 뒤로 가면 저장된다.
 // - 약 줄: 별(중요) · 약품명 · 투약일수 · 남은 날 · [완료]. 고치는 화면이 따로 없다.
 // - [완료]는 묻지 않고 바로 저장한다. "완료한 약 N개 보기"에서 돌려보낼 수 있다.
 // - 아래 "다음 예약": 날짜 + 병원 이름(안 써도 된다).
 // - 보기만 하는 선생님(간호 선생님 · 관리자가 아닌): 같은 자리에 같은 모양으로 보이지만 고칠 수 없다.
-//   [완료] · [+ 약 추가하기] · [저장] · "돌려보내기"가 없고, 다음 예약은 글로만 보인다.
+//   [완료] · [+ 약 추가하기] · "돌려보내기"가 없고, 다음 예약은 글로만 보인다.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -252,12 +252,10 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
     if (picked != null && mounted) setState(() => _planDate = ymd(picked));
   }
 
-  Future<void> _save() async {
+  /// 고친 것을 저장한다. 안 되면 까닭을 돌려준다 (되면 null).
+  Future<String?> _save() async {
     final planHospital = _planHospital.text.trim();
-    if (_planDate == null && planHospital.isNotEmpty) {
-      showRegError(context, '예약 날짜를 골라 주세요');
-      return;
-    }
+    if (_planDate == null && planHospital.isNotEmpty) return '예약 날짜를 골라 주세요.';
     final items = _changedItems;
     final docs = _changedDocs;
     // 처방전 날짜를 고치면 그 처방전의 완료한 약도 같은 날짜로 맞춘다.
@@ -279,26 +277,32 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
           ? await _store.clearPlan(_rid, residentName: name)
           : await _store.setPlan(_rid, date: _planDate!, hospital: planHospital, by: _me, residentName: name);
     }
-    if (!mounted) return;
+    if (!mounted) return error;
     setState(() => _saving = false);
-    if (error != null) {
-      showRegError(context, error);
-      // 다른 곳에서 먼저 저장해 새로 불러왔으면 그 값으로 다시 채운다.
-      if (!identical(before, _store.items)) setState(_fill);
-      return;
-    }
-    showDsToast(context, '저장했어요');
-    Navigator.of(context).pop();
+    // 다른 곳에서 먼저 저장해 새로 불러왔으면 그 값으로 다시 채운다.
+    if (error != null && !identical(before, _store.items)) setState(_fill);
+    return error;
   }
 
-  Future<void> _askLeave() async {
+  /// 뒤로 가기: 고친 것이 있으면 저장하고 나간다. 저장이 안 되면 까닭을 알리고, 그냥 나갈지 묻는다.
+  Future<void> _leave() async {
+    if (_saving) return;
+    final error = await _save();
+    if (!mounted) return;
+    if (error == null) {
+      // 위쪽의 뒤로 가기 단추를 가리지 않게 아래쪽에 띄운다.
+      showDsToast(context, '저장했어요', bottom: true);
+      Navigator.of(context).pop();
+      return;
+    }
     final leave = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('저장하지 않고 닫을까요?'),
+        title: const Text('저장하지 못했어요'),
+        content: Text(error),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('취소')),
-          FilledButton(key: const Key('regmed-leave-ok'), onPressed: () => Navigator.pop(d, true), child: const Text('닫기')),
+          TextButton(key: const Key('regmed-leave-stay'), onPressed: () => Navigator.pop(d, false), child: const Text('계속 고치기')),
+          FilledButton(key: const Key('regmed-leave-ok'), onPressed: () => Navigator.pop(d, true), child: const Text('저장하지 않고 닫기')),
         ],
       ),
     );
@@ -351,7 +355,7 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
     final groups = _groups;
     final doneCount = store.doneOf(_rid).length;
     final photoUrl = store.latestDocOf(_rid)?.photoUrl;
-    // 보기만 하는 선생님: 고치는 단추가 없고 칸에 적을 수 없다. 나갈 때 묻지도 않는다.
+    // 보기만 하는 선생님: 고치는 단추가 없고 칸에 적을 수 없다. 나갈 때 저장하지도 않는다.
     final readOnly = !store.canEdit;
     final dirty = !readOnly && _dirty;
     final plan = store.plans[_rid];
@@ -361,9 +365,10 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
     final important = [for (final x in current) if (x.important) x];
 
     return PopScope(
-      canPop: !dirty,
+      // 고친 것이 있으면 뒤로 갈 때 먼저 저장한다.
+      canPop: !dirty && !_saving,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _askLeave();
+        if (!didPop) _leave();
       },
       child: Scaffold(
         backgroundColor: Ds.bg,
@@ -414,10 +419,10 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
           ],
         ),
         body: Column(children: [
+          if (_saving) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: ListView(
-              // [저장] 단추가 없으면 목록이 화면 맨 아래까지 온다.
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + (readOnly ? MediaQuery.paddingOf(context).bottom : 0)),
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + MediaQuery.paddingOf(context).bottom),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 DsCard(
@@ -565,12 +570,6 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                 ),
               ],
             ),
-          ),
-          if (!readOnly)
-          Padding(
-            padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + MediaQuery.paddingOf(context).bottom),
-            child: DsButton(_saving ? '저장하는 중…' : '저장',
-                key: const Key('regmed-save'), height: 52, expand: true, onPressed: _saving ? null : _save),
           ),
         ]),
       ),

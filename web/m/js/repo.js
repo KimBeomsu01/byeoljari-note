@@ -193,20 +193,42 @@ export class Repo {
     if (p && this.classes.some((c) => c.id === p)) return p;
     return [...this.classesOf(staffId)][0] ?? null;
   }
+  /// 담당 반이 없는 생활관 선생님 (야간 당직 · 권한 반을 따로 정한 사람은 아니다). 모든 반을 보기만 하고 기록하지는 못한다.
+  hasNoClass(staffId) {
+    const s = this.state.roster.staff.find((x) => x.id === staffId);
+    if (!s || s.role !== 'care') return false;
+    if ((this.state.roster.shiftTemplate?.night ?? []).includes(staffId)) return false;
+    if (this.state.roster.permissions?.[staffId]) return false;
+    return this.classesOf(staffId).size === 0;
+  }
+  /// 담임이 될 수 있는 직종인지: 간호 선생님 · 관리자 역할은 반 담당이어도 담임 목록에 넣지 않는다.
+  isHomeroomRole(staffId) { const role = this.staff(staffId).role; return role !== 'nurse' && role !== 'office'; }
+  /// 반 담임 선생님 이름들 (이름순 — 정한 순서는 따지지 않는다). 간호 선생님 · 관리자 역할은 넣지 않는다. 없으면 '없음'.
+  teacherNamesOf(classId) {
+    const names = [...this.teachersOf(classId)].filter((t) => this.isHomeroomRole(t)).map((t) => this.staff(t).name).filter(Boolean)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return names.length ? names.join(', ') : '없음';
+  }
+  /// 체온을 재고 기록할 수 있는 반 (담당 반이 없는 생활관 선생님은 없다)
   measurableClasses(staffId) {
     return this.memo('measurable|' + staffId, () => {
       const all = new Set(this.classes.map((c) => c.id));
       const s = this.state.roster.staff.find((x) => x.id === staffId);
+      // 간호 선생님: 담당 반을 정했으면 그 반만, 안 정했으면 모든 반
+      if (s && s.role === 'nurse') {
+        const mine = this.classesOf(staffId);
+        return mine.size ? mine : all;
+      }
       if (!s || s.role !== 'care') return all;
       const night = this.state.roster.shiftTemplate?.night ?? [];
       if (night.includes(staffId)) return all;
       const p = this.state.roster.permissions?.[staffId];
       if (p) return new Set(p.filter((x) => all.has(x)));
-      const mine = this.classesOf(staffId);
-      return mine.size ? mine : all;
+      return this.classesOf(staffId);
     });
   }
-  myClasses(staffId) { return this.measurableClasses(staffId); }
+  /// 보이는 반: 기록할 수 있는 반과 같다. 담당 반이 없는 생활관 선생님에게는 모든 반이 보인다 (보기만).
+  myClasses(staffId) { return this.hasNoClass(staffId) ? new Set(this.classes.map((c) => c.id)) : this.measurableClasses(staffId); }
   entryClass(e) {
     return e.classId ?? (e.residentId == null ? null : (this.resident(e.residentId)?.classId ?? null));
   }
@@ -324,9 +346,8 @@ export class Repo {
   confirmTargets(e) {
     const cls = this.entryClass(e);
     if (cls == null) return new Set();
-    const t = new Set(this.teachersOf(cls));
-    t.delete(e.authorId);
-    return t;
+    // 간호 선생님은 반 담당이어도 확인할 사람이 아니다
+    return new Set([...this.teachersOf(cls)].filter((t) => t !== e.authorId && this.isHomeroomRole(t)));
   }
   isConfirmed(entryId, staffId) {
     return this.state.receipts.some((r) => r.entryId === entryId && r.staffId === staffId && r.source === 'confirm');

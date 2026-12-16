@@ -66,3 +66,50 @@
     }),
   };
 })();
+
+// 복사한 사진 붙여넣기 (복약 가이드 편집 창): 붙여넣은 것이 사진이면 줄인 JPEG data: 주소로 알려 준다.
+// 글을 붙여넣을 때는 끼어들지 않는다 (글 칸이 그대로 받는다).
+(() => {
+  let handler = null;
+  const shrink = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(Error('read'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(Error('image'));
+      img.onload = () => {
+        const max = 1600;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  window.byeoljariPaste = {
+    on: (cb) => {
+      window.byeoljariPaste.off();
+      handler = (e) => {
+        const items = e.clipboardData ? Array.from(e.clipboardData.items || []) : [];
+        const item = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+        const file = item && item.getAsFile();
+        if (!file) return;
+        e.preventDefault();
+        e.stopPropagation();
+        shrink(file).then(cb).catch(() => {});
+      };
+      document.addEventListener('paste', handler, true);
+    },
+    off: () => {
+      if (handler) document.removeEventListener('paste', handler, true);
+      handler = null;
+    },
+  };
+})();

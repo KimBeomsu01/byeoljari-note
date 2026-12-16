@@ -87,7 +87,7 @@ img { display: block; max-width: 100%; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 44px; padding: 0 16px; border-radius: 12px; font-size: var(--f14); font-weight: 600; line-height: 1.43; white-space: nowrap; max-width: 100%; }
 .btn > span { overflow: hidden; text-overflow: ellipsis; }
 .btn.full { display: flex; width: 100%; }
-.btn.h36 { height: 36px; } .btn.h48 { height: 48px; } .btn.h52 { height: 52px; }
+.btn.h36 { height: 36px; } .btn.h44 { height: 44px; } .btn.h48 { height: 48px; } .btn.h52 { height: 52px; }
 .btn.sm { font-size: var(--f12); padding: 0 14px; }
 .btn.violet { background: var(--violet); color: #fff; }
 .btn.blue { background: var(--blue); color: #fff; }
@@ -219,6 +219,9 @@ textarea.input:focus, input.input:focus { border-color: var(--blue); box-shadow:
   animation: toastIn 180ms cubic-bezier(0.4, 0, 0.2, 1); }
 .toast .ico { color: var(--green); }
 .toast.err .ico { color: var(--red); }
+.toast-wrap.low { top: auto; bottom: calc(var(--safe-bottom) + 24px); }
+.toast-wrap.low .toast { animation-name: toastUp; }
+@keyframes toastUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 
 /* ── 별님카드 */
@@ -370,6 +373,19 @@ textarea.input:focus, input.input:focus { border-color: var(--blue); box-shadow:
 .mg-block .im img { width: 100%; }
 .mg-block .pdfp { border: 1px solid var(--g200); width: 100%; }
 .mg-block .pdfp + .pdfp { margin-top: 8px; }
+.mg-block .c > * + * { margin-top: 10px; }
+/* 복약 가이드 편집 창: 글 칸과 붙인 파일이 문서처럼 이어진다 */
+.mg-edit { padding-bottom: 88px; }
+.mg-ta { display: block; width: 100%; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; padding: 8px 0; font: inherit; font-size: var(--f15); line-height: 1.6; color: var(--g900); }
+.mg-file { position: relative; margin: 6px 0; padding: 0; }
+.mg-file .x { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.54); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.mg-file .rs { position: absolute; right: 0; bottom: 0; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: var(--violet); color: #fff; border-radius: 12px 0 12px 0; touch-action: none; cursor: nwse-resize; }
+.mg-file .pc { position: absolute; left: 6px; top: 6px; padding: 3px 8px; border-radius: 10px; background: rgba(0,0,0,.54); color: #fff; font-size: 11px; font-weight: 600; }
+.mg-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 8px 16px calc(var(--safe-bottom) + 10px) 8px; background: #fff; border-top: 1px solid var(--g200); }
+.mg-bar .at { display: inline-flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 10px; font-size: var(--f14); font-weight: 600; color: var(--violet); }
+.mg-bar .at:disabled { opacity: .4; }
+.mg-bar .st { display: inline-flex; align-items: center; gap: 6px; font-size: var(--f12); color: var(--g500); }
+.mg-bar .grow { flex: 1; }
 .popmenu { position: fixed; z-index: 102; background: #fff; border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,0.16); padding: 8px 0; min-width: 140px; opacity: 0; transform: scale(0.96); transform-origin: top right; transition: opacity 140ms, transform 140ms; }
 .popmenu.in { opacity: 1; transform: none; }
 .popmenu button { display: block; width: 100%; text-align: left; padding: 0 16px; height: 48px; font-size: var(--f14); }
@@ -479,7 +495,6 @@ textarea.input:focus, input.input:focus { border-color: var(--blue); box-shadow:
 .rx-plan .when .k { margin-right: auto; font-size: var(--f14); font-weight: 600; color: var(--g800); }
 .rx-plan .clr { min-height: 36px; padding: 0 6px; color: var(--g600); font-size: var(--f13); text-decoration: underline; white-space: nowrap; }
 .rx-plan input.input { height: 48px; padding: 0 16px; font-size: var(--f15); }
-.rx-save { margin-top: 16px; font-size: var(--f15); font-weight: 700; }
 /* 완료한 약 보기 */
 .rx-donelist { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rx-donelist .it { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 10px 8px 16px; border-radius: 16px; background: var(--g50); }

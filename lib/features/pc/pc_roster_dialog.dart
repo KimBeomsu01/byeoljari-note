@@ -125,7 +125,7 @@ class _RosterList extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${c.sex} · 담임 ${repo.staff(c.homeroomId).displayName}',
+                          '${c.sex} · 담임 ${repo.teacherNamesOf(c.id)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: pcText(13, color: Ds.gray500),

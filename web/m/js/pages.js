@@ -3,7 +3,7 @@ import { app, mutate, residentCircle, confirmBar, deviationColor, photoUrl, ms, 
 import { esc, icon, sheet, dialog, customDialog, page, popMenu, toast, haptic, refreshPages, pushLayer } from './ui.js';
 import { fmtC, fmtTemp, diffWords, hhmm, displayName, relTime } from './repo.js';
 import { uploadFile, request } from './store.js';
-import { openQuick } from './quick.js';
+import { openQuick, blockedWithoutClass } from './quick.js';
 
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${hhmm(t)}`; };
 
@@ -109,109 +109,214 @@ export async function deletePost(entryId) {
 }
 
 // ── 복약 가이드
+/// 블록 하나 = 글과 붙인 파일이 섞인 문서 한 덩이. 저장할 때는 같은 group 의 조각들로 나란히 둔다 (group 이 없는 예전 조각은 하나가 한 블록).
+function mgGroups(blocks) {
+  const out = [];
+  for (const b of blocks) {
+    if (b.group && out.length && out.at(-1)[0].group === b.group) out.at(-1).push(b);
+    else out.push([b]);
+  }
+  return out;
+}
+const mgW = (b) => (b.width && b.width < 100 ? ` style="width:${Math.max(20, Math.round(b.width))}%"` : '');
+const mgPart = (b) => b.type === 'text' ? `<div class="txt">${esc(b.text ?? '')}</div>`
+  : b.type === 'image' ? `<div class="im"${mgW(b)}>${b.url ? `<img src="${esc(photoUrl(b.url))}" alt="" loading="lazy" decoding="async">` : ''}</div>`
+  : `<div class="pdf"${mgW(b)} data-url="${esc(b.url ?? '')}"><div style="height:160px;display:flex;align-items:center"><div class="spin"></div></div></div>`;
+
+/// 편집 창: 문서를 쓰듯이 글을 쓰고, 커서 자리에 사진 · PDF를 붙인다 (복사한 사진 붙여넣기도). 저장하면 조각 목록, 닫으면 null.
+function mgEdit(initial) {
+  return new Promise((resolve) => {
+    let done = false, built = false, busy = false, active = null;
+    const group = initial[0]?.group ?? app.repo.id('blk');
+    const p = page(initial.length ? '블록 고치기' : '블록 추가', {
+      onClose: () => { if (!done) resolve(null); },
+      render: (pg) => {
+        if (built) return; // 자료가 바뀌어도 쓰던 글은 그대로 둔다
+        built = true;
+        pg.content.innerHTML = `<div class="mg-edit"></div>
+          <div class="mg-bar"><button class="at" data-at="image">${icon('image_outlined', 20)}<span>사진</span></button>
+            <button class="at" data-at="pdf">${icon('picture_as_pdf_outlined', 20)}<span>PDF</span></button>
+            <span class="st" hidden><span class="spin sm"></span>올리는 중…</span><span class="grow"></span>
+            <button class="btn violet h44 press" data-at="save" style="padding:0 22px">저장</button></div>`;
+        const box = pg.content.querySelector('.mg-edit');
+        const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+        const textSeg = (text) => {
+          const ta = document.createElement('textarea');
+          ta.className = 'mg-ta';
+          ta.rows = 1;
+          ta.value = text;
+          ta.addEventListener('input', () => grow(ta));
+          ta.addEventListener('focus', () => { active = ta; });
+          return ta;
+        };
+        // 붙인 파일: 오른쪽 아래 손잡이를 끌면 폭이 바뀐다 (20~100%)
+        const fileSeg = (type, url, name, width) => {
+          const d = document.createElement('div');
+          d.className = 'mg-file mg-block';
+          d.dataset.type = type; d.dataset.url = url ?? ''; d.dataset.name = name ?? '';
+          const setW = (w) => { const v = Math.min(100, Math.max(20, Math.round(w))); d.dataset.width = v; d.style.width = v + '%'; const pc = d.querySelector('.pc'); if (pc) pc.textContent = v + '%'; };
+          d.innerHTML = `${mgPart({ type, url, name })}<span class="pc"></span><button class="x" aria-label="파일 빼기">${icon('close_rounded', 18)}</button><span class="rs" aria-label="크기 조절">${icon('open_in_full_rounded', 18)}</span>`;
+          setW(width ?? 100);
+          const rs = d.querySelector('.rs');
+          let x0 = null, w0 = 100;
+          rs.addEventListener('pointerdown', (e) => { x0 = e.clientX; w0 = Number(d.dataset.width); rs.setPointerCapture(e.pointerId); e.preventDefault(); });
+          rs.addEventListener('pointermove', (e) => { if (x0 != null) setW(w0 + (e.clientX - x0) / box.clientWidth * 100); });
+          const end = () => { x0 = null; };
+          rs.addEventListener('pointerup', end);
+          rs.addEventListener('pointercancel', end);
+          return d;
+        };
+        const hint = () => {
+          const tas = box.querySelectorAll('.mg-ta');
+          tas.forEach((ta, i) => { ta.placeholder = i === 0 && box.children.length === 1 ? '예: 아침 약은 식후 30분에 드려요.' : ''; ta.style.minHeight = box.children.length === 1 ? '160px' : ''; grow(ta); });
+        };
+        // 글 칸과 파일이 번갈아 놓인다: 처음과 끝, 파일 사이에는 늘 글 칸이 있다
+        for (const b of initial) {
+          const last = box.lastElementChild;
+          if (b.type === 'text') {
+            if (last?.classList.contains('mg-ta')) last.value += '\n' + (b.text ?? '');
+            else box.append(textSeg(b.text ?? ''));
+          } else {
+            if (!last?.classList.contains('mg-ta')) box.append(textSeg(''));
+            box.append(fileSeg(b.type, b.url, b.name, b.width));
+          }
+        }
+        if (!box.lastElementChild?.classList.contains('mg-ta')) box.append(textSeg(''));
+        active = box.querySelector('.mg-ta');
+        hint();
+        for (const pdf of box.querySelectorAll('.pdf[data-url]')) renderPdf(pdf, pdf.dataset.url);
+        setTimeout(() => active?.focus(), 350);
+
+        const setBusy = (b) => {
+          busy = b;
+          pg.content.querySelector('.mg-bar .st').hidden = !b;
+          for (const x of pg.content.querySelectorAll('.mg-bar button')) x.disabled = b;
+        };
+        /// 파일을 올려 지금 커서 자리에 넣는다: 커서가 있는 글 칸을 둘로 나누고 그 사이에 둔다.
+        const attach = async (type, file) => {
+          if (busy) return;
+          setBusy(true);
+          try {
+            if (type === 'pdf' && file.size > 20 * 1024 * 1024) throw new Error('PDF는 20MB까지 올릴 수 있어요.');
+            const url = await uploadFile(type === 'image' ? await shrinkImage(file) : file);
+            const ta = active && box.contains(active) ? active : box.querySelector('.mg-ta:last-of-type');
+            const at = Math.min(ta.selectionStart ?? ta.value.length, ta.value.length);
+            const before = ta.value.slice(0, at).replace(/\n$/, ''), after = ta.value.slice(at).replace(/^\n/, '');
+            ta.value = before;
+            const seg = fileSeg(type, url, type === 'pdf' ? file.name : null);
+            const next = textSeg(after);
+            ta.after(seg, next);
+            hint();
+            const pdf = seg.querySelector('.pdf[data-url]');
+            if (pdf) renderPdf(pdf, pdf.dataset.url);
+            active = next;
+            next.focus();
+            next.setSelectionRange(0, 0);
+          } catch (e) {
+            toast(e?.message?.startsWith('PDF는') ? e.message : '파일을 올리지 못했어요. 다시 해 주세요.', { error: true });
+          } finally { setBusy(false); }
+        };
+        // 복사한 사진 붙여넣기: 글을 붙여넣을 때는 끼어들지 않는다
+        pg.el.addEventListener('paste', (e) => {
+          const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+          const file = item?.getAsFile();
+          if (!file) return;
+          e.preventDefault();
+          attach('image', file);
+        });
+        pg.content.addEventListener('click', async (e) => {
+          const x = e.target.closest('.mg-file .x');
+          if (x) { // 붙인 파일을 뺀다: 앞뒤 글 칸을 하나로 잇는다
+            const seg = x.closest('.mg-file'), a = seg.previousElementSibling, b = seg.nextElementSibling;
+            const at = a.value.length;
+            a.value = [a.value, b.value].filter(Boolean).join('\n');
+            seg.remove(); b.remove();
+            hint();
+            active = a; a.focus(); a.setSelectionRange(at, at);
+            return;
+          }
+          const act = e.target.closest('[data-at]')?.dataset.at;
+          if (!act || busy) return;
+          if (act === 'save') {
+            const out = [];
+            for (const el of box.children) {
+              if (el.classList.contains('mg-ta')) {
+                const text = el.value.trim();
+                if (text) out.push({ id: app.repo.id('blk'), type: 'text', text, url: null, name: null, group });
+              } else {
+                out.push({ id: app.repo.id('blk'), type: el.dataset.type, text: '', url: el.dataset.url || null, name: el.dataset.name || null, group, ...(Number(el.dataset.width) < 100 ? { width: Number(el.dataset.width) } : {}) });
+              }
+            }
+            if (!out.length) { toast('글을 쓰거나 파일을 붙여 주세요', { error: true }); return; }
+            done = true; resolve(out); p.close();
+            return;
+          }
+          const file = await pickFile(act === 'image' ? 'image/*' : 'application/pdf');
+          if (file) attach(act, file);
+        });
+      },
+    });
+  });
+}
+
 export function openMedGuide() {
-  let busy = false;
-  const p = page('복약 가이드', {
+  page('복약 가이드', {
     render: (pg) => {
       const repo = app.repo, me = app.me;
       const g = repo.medGuide;
-      const blocks = g?.blocks ?? [];
+      const groups = mgGroups(g?.blocks ?? []);
       const canEdit = repo.canEditMedGuide(me);
+      const label = (parts) => parts.length === 1
+        ? (parts[0].type === 'text' ? '글' : parts[0].type === 'image' ? '사진' : (parts[0].name ?? 'PDF'))
+        : (parts.some((x) => x.type === 'text') ? '글 · 파일' : '파일');
+      const ico = (parts) => parts.some((x) => x.type === 'text') ? 'notes_rounded' : parts.length === 1 && parts[0].type === 'pdf' ? 'picture_as_pdf_outlined' : 'image_outlined';
       pg.content.innerHTML = `
         ${g ? `<div style="padding:0 0 10px 4px;font-size:var(--f12);color:var(--g500)">${esc(displayName(repo.staff(g.updatedBy)))} · ${when(ms(g.updatedAt))} 고침</div>` : ''}
-        ${!blocks.length ? `<div class="card" style="font-size:var(--f14);line-height:1.6;color:var(--g500);white-space:pre-line">${canEdit ? '아직 작성된 복약 가이드가 없어요.\n아래 [블록 추가하기]로 글 · 사진 · PDF를 넣어 주세요.' : '아직 작성된 복약 가이드가 없어요.\n간호 선생님이 쓰면 여기에 보여요.'}</div>` : ''}
-        ${blocks.map((b) => `<div class="card mg-block" style="margin-bottom:12px" data-block="${esc(b.id)}">
-          <div class="h">${icon(b.type === 'text' ? 'notes_rounded' : b.type === 'image' ? 'image_outlined' : 'picture_as_pdf_outlined', 16)}<span class="grow ell">${esc(b.type === 'text' ? '글' : b.type === 'image' ? '사진' : (b.name ?? 'PDF'))}</span>
-            ${canEdit ? `<button class="ed" data-act="mg-menu" data-id="${esc(b.id)}" aria-label="편집">${icon('edit_outlined', 15)}편집</button>` : ''}</div>
-          <div class="c">${b.type === 'text' ? `<div class="txt">${esc(b.text ?? '')}</div>`
-            : b.type === 'image' ? `<div class="im">${b.url ? `<img src="${esc(photoUrl(b.url))}" alt="" loading="lazy" decoding="async">` : ''}</div>`
-            : `<div class="pdf" data-url="${esc(b.url ?? '')}"><div style="height:160px;display:flex;align-items:center"><div class="spin"></div></div></div>`}</div></div>`).join('')}
-        ${canEdit ? `<button class="btn tonal h52 full press" style="margin-top:4px" data-act="mg-add" ${busy ? 'disabled' : ''}>${icon('add_rounded', 18)}<span>${busy ? '올리는 중…' : '블록 추가하기'}</span></button>`
+        ${!groups.length ? `<div class="card" style="font-size:var(--f14);line-height:1.6;color:var(--g500);white-space:pre-line">${canEdit ? '아직 작성된 복약 가이드가 없어요.\n아래 [블록 추가하기]로 글을 쓰고 사진 · PDF를 붙여 주세요.' : '아직 작성된 복약 가이드가 없어요.\n간호 선생님이 쓰면 여기에 보여요.'}</div>` : ''}
+        ${groups.map((parts) => `<div class="card mg-block" style="margin-bottom:12px" data-block="${esc(parts[0].id)}">
+          <div class="h">${icon(ico(parts), 16)}<span class="grow ell">${esc(label(parts))}</span>
+            ${canEdit ? `<button class="ed" data-act="mg-menu" data-id="${esc(parts[0].id)}" aria-label="편집">${icon('edit_outlined', 15)}편집</button>` : ''}</div>
+          <div class="c">${parts.map(mgPart).join('')}</div></div>`).join('')}
+        ${canEdit ? `<button class="btn tonal h52 full press" style="margin-top:4px" data-act="mg-add">${icon('add_rounded', 18)}<span>블록 추가하기</span></button>`
           : '<div style="margin-top:8px;text-align:center;font-size:var(--f12);color:var(--g500)">복약 가이드는 간호 선생님과 관리자만 고칠 수 있어요.</div>'}`;
       for (const box of pg.content.querySelectorAll('.pdf[data-url]')) renderPdf(box, box.dataset.url);
     },
   });
-  const save = (blocks, msg) => { mutate((r) => r.saveMedGuideBlocks(blocks, r.me)); toast(msg); };
-  const pick = async (type) => {
-    const file = await pickFile(type === 'image' ? 'image/*' : 'application/pdf');
-    if (!file) return null;
-    busy = true; p.refresh();
-    try {
-      const body = type === 'image' ? await shrinkImage(file) : file;
-      if (type === 'pdf' && file.size > 20 * 1024 * 1024) throw new Error('PDF는 20MB까지 올릴 수 있어요.');
-      return [await uploadFile(body), type === 'pdf' ? file.name : null];
-    } catch {
-      toast('파일을 올리지 못했어요. 다시 해 주세요.', { error: true });
-      return null;
-    } finally { busy = false; p.refresh(); }
-  };
-  const editText = (initial) => new Promise((resolve) => {
-    let done = false;
-    sheet(`<div style="padding:0 20px 20px"><div style="font-size:var(--f20);font-weight:700">글</div>
-      <textarea class="input" style="margin-top:12px;font-size:var(--f15);line-height:1.6" rows="6" placeholder="예: 아침 약은 식후 30분에 드려요.">${esc(initial)}</textarea>
-      <button class="btn violet h52 full press" style="margin-top:14px">저장</button></div>`, {
-      onClose: () => { if (!done) resolve(null); },
-      bind: (s) => {
-        const ta = s.el.querySelector('textarea');
-        setTimeout(() => ta.focus(), 300);
-        s.el.querySelector('.btn').addEventListener('click', () => { done = true; resolve(ta.value.trim()); s.close(); });
-      },
-    });
-  });
+  const save = (groups, msg) => { mutate((r) => r.saveMedGuideBlocks(groups.flat(), r.me)); toast(msg); };
   Object.assign(app.acts, {
+    // [블록 추가하기]: 바로 글 쓰는 창이 열린다. 사진 · PDF는 그 안에서 붙인다.
     'mg-add': async () => {
-      const type = await new Promise((resolve) => {
-        let chosen = null;
-        sheet(`<div style="padding:4px 16px 12px">
-          <button class="menu-item" data-t="text"><span style="color:var(--violet)">${icon('notes_rounded', 24)}</span>글</button>
-          <button class="menu-item" data-t="image"><span style="color:var(--violet)">${icon('image_outlined', 24)}</span>사진</button>
-          <button class="menu-item" data-t="pdf"><span style="color:var(--violet)">${icon('picture_as_pdf_outlined', 24)}</span>PDF</button></div>`, {
-          onClose: () => resolve(chosen),
-          bind: (s) => s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) { chosen = b.dataset.t; s.close(); } }),
-        });
-      });
-      if (!type) return;
-      const blocks = [...(app.repo.medGuide?.blocks ?? [])];
-      if (type === 'text') {
-        const text = await editText('');
-        if (!text) return;
-        blocks.push({ id: app.repo.id('blk'), type, text, url: null, name: null });
-      } else {
-        const f = await pick(type);
-        if (!f) return;
-        blocks.push({ id: app.repo.id('blk'), type, text: '', url: f[0], name: f[1] });
-      }
-      save(blocks, '블록을 추가했어요');
+      const parts = await mgEdit([]);
+      if (!parts) return;
+      save([...mgGroups(app.repo.medGuide?.blocks ?? []), parts], '블록을 추가했어요');
     },
     'mg-menu': async (el) => {
       const action = await popMenu(el, [
         { label: '수정', value: 'edit' }, { label: '위로', value: 'up' }, { label: '아래로', value: 'down' }, { label: '삭제', value: 'delete', danger: true },
       ]);
       if (!action) return;
-      const blocks = [...(app.repo.medGuide?.blocks ?? [])];
-      const i = blocks.findIndex((x) => x.id === el.dataset.id);
+      const id = el.dataset.id;
+      const find = () => { const groups = mgGroups(app.repo.medGuide?.blocks ?? []); return [groups, groups.findIndex((x) => x[0].id === id)]; };
+      let [groups, i] = find();
       if (i < 0) return;
-      const b = blocks[i];
       if (action === 'edit') {
-        if (b.type === 'text') {
-          const text = await editText(b.text ?? '');
-          if (!text) return;
-          blocks[i] = { ...b, text };
-        } else {
-          const f = await pick(b.type);
-          if (!f) return;
-          blocks[i] = { ...b, url: f[0], name: f[1] };
-        }
-        save(blocks, '블록을 고쳤어요');
+        const parts = await mgEdit(groups[i]);
+        if (!parts) return;
+        [groups, i] = find();
+        if (i < 0) return;
+        groups[i] = parts;
+        save(groups, '블록을 고쳤어요');
       } else if (action === 'up' && i > 0) {
-        blocks.splice(i - 1, 0, blocks.splice(i, 1)[0]); save(blocks, '위로 옮겼어요');
-      } else if (action === 'down' && i < blocks.length - 1) {
-        blocks.splice(i + 1, 0, blocks.splice(i, 1)[0]); save(blocks, '아래로 옮겼어요');
+        groups.splice(i - 1, 0, groups.splice(i, 1)[0]); save(groups, '위로 옮겼어요');
+      } else if (action === 'down' && i < groups.length - 1) {
+        groups.splice(i + 1, 0, groups.splice(i, 1)[0]); save(groups, '아래로 옮겼어요');
       } else if (action === 'delete') {
         const ok = await dialog({ title: '이 블록을 지울까요?', actions: [{ label: '취소', value: false }, { label: '지우기', value: true, primary: true, danger: true }] });
         if (!ok) return;
-        blocks.splice(i, 1);
-        save(blocks, '블록을 지웠어요');
+        [groups, i] = find();
+        if (i < 0) return;
+        groups.splice(i, 1);
+        save(groups, '블록을 지웠어요');
       }
     },
   });
@@ -319,9 +424,8 @@ export function showProfile() {
   sheet(`<div style="padding:0 20px 20px">
     <div class="row"><span class="circle" style="width:44px;height:44px;background:var(--g900);color:#fff;font-size:var(--f14);font-weight:700">${esc([...s.name][0] ?? '')}</span>
       <div style="margin-left:12px"><div style="font-size:var(--f18);font-weight:700">${esc(displayName(s))}</div><div style="font-size:var(--f12);color:var(--g500)">${repo.memberAdmin ? '관리자 · 운영 DB' : '운영 DB'} · 버전 ${APP_VERSION}</div></div></div>
-    ${app.store.member && me !== 'admin' ? `<button class="btn outline h44 full press" style="margin-top:24px" data-p="password">${icon('lock_outline_rounded', 18)}<span>비밀번호 바꾸기</span></button>` : ''}
-    <button class="btn outline h44 full press" style="margin-top:${app.store.member && me !== 'admin' ? 10 : 24}px" data-act="logout">${icon('logout_rounded', 18)}<span>로그아웃</span></button>
-    <div style="margin-top:16px;text-align:center;font-size:var(--f12);color:var(--g500)">예전 화면(Flutter)은 주소 끝의 /m 을 빼고 열어요.</div></div>`, {
+    ${app.store.member ? `<button class="btn outline h44 full press" style="margin-top:24px" data-p="password">${icon('lock_outline_rounded', 18)}<span>비밀번호 바꾸기</span></button>` : ''}
+    <button class="btn outline h44 full press" style="margin-top:${app.store.member ? 10 : 24}px" data-act="logout">${icon('logout_rounded', 18)}<span>로그아웃</span></button></div>`, {
     bind: (sh) => sh.el.addEventListener('click', (e) => {
       if (e.target.closest('[data-act="logout"]')) sh.close();
       if (e.target.closest('[data-p="password"]')) { sh.close(); showPasswordChange(); }
@@ -368,6 +472,7 @@ export function showPasswordChange() {
 // ── 인수인계 [기록하기]: 관찰 기록 · 확인해 주세요 → 어느 반 → 어떤 별님 → 내용
 const KINDS = ['관찰 기록', '확인해 주세요'];
 export function showWriteSheet({ classId = null, residentId = null } = {}) {
+  if (blockedWithoutClass()) return;
   const repo = app.repo, me = app.me;
   const visible = repo.myClasses(me);
   const initial = [classId, residentId ? repo.resident(residentId)?.classId : null, repo.homeClassOf(me)].find((c) => c && visible.has(c))

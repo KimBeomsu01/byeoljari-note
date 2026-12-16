@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app.dart' show MobileAppBar, goResidentCard;
+import '../../core/class_guard.dart';
 import '../../core/ds.dart';
 import '../../core/models.dart';
 import '../../core/photo.dart';
@@ -83,6 +84,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
 
   /// [재측정하기]: 퀵 체온을 연다. [e]가 있으면 다시 잰 값으로 그 글을 덮어쓴다.
   void _remeasure(String residentId, [Entry? e]) {
+    if (blockedWithoutClass(context, ref)) return;
     if (e != null) _read(e);
     ref.read(quickTempProvider.notifier).openFor(residentId, replaceEntryId: e?.id);
   }
@@ -202,7 +204,9 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
           Positioned(
             right: 20,
             bottom: 16 + pad.bottom,
-            child: WriteFab(onTap: () => showWriteSheet(context, ref)),
+            child: WriteFab(onTap: () {
+              if (!blockedWithoutClass(context, ref)) showWriteSheet(context, ref);
+            }),
           ),
       ]),
     );
@@ -261,7 +265,8 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         key: key,
         classTag: cls?.name ?? '',
         name: rid != null ? repo.resident(rid).name : '',
-        avatar: _face(repo, rid, 28),
+        avatar: _face(repo, rid, 24),
+        teachers: cls == null ? '' : '담임 ${repo.teacherNamesOf(cls.id)}',
         timeText: time,
         tempText: m == null ? '-' : fmtC(m.value),
         judgeText: m == null ? '' : (m.isVoided ? '무효' : diffWords(diff)),
@@ -269,7 +274,8 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         voided: m?.isVoided ?? false,
         sideText: base == null ? '' : '평소 ${fmtC(base.value)}',
         checked: false,
-        onRemeasure: rid == null ? null : () => _remeasure(rid, e),
+        // [재측정하기]는 별님마다 가장 최근 체온 기록 하나에만 있다.
+        onRemeasure: rid == null || m == null || repo.latestOf(rid)?.id != m.id ? null : () => _remeasure(rid, e),
         onName: rid == null ? null : () => _openResident(rid, e),
         onTap: () => _open(e),
         unread: unread,
@@ -309,7 +315,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
       classTag: cls?.name ?? '',
       name: rid != null ? repo.resident(rid).name : '',
       avatar: _face(repo, rid, 24),
-      author: author.name,
+      author: cls == null ? author.name : '담임 ${repo.teacherNamesOf(cls.id)}',
       timeText: time,
       body: e.body ?? '',
       onMore: more,

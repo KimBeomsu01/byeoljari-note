@@ -16,7 +16,8 @@ export function haptic(ms = 8) {
 
 // ── 토스트 (위에서 내려옴, 2.4초)
 let toastTimer = null;
-export function toast(text, { error = false } = {}) {
+/// low: 화면 아래쪽에 띄운다 (위쪽의 뒤로 가기 단추를 가리지 않게).
+export function toast(text, { error = false, low = false } = {}) {
   let wrap = document.querySelector('.toast-wrap');
   if (!wrap) {
     wrap = document.createElement('div');
@@ -25,6 +26,7 @@ export function toast(text, { error = false } = {}) {
     wrap.setAttribute('aria-live', 'polite');
     document.body.append(wrap);
   }
+  wrap.classList.toggle('low', low);
   wrap.innerHTML = `<div class="toast ${error ? 'err' : ''}">${icon(error ? 'error_outline' : 'check_circle', 20)}<span>${esc(text)}</span></div>`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { wrap.innerHTML = ''; }, 2400);

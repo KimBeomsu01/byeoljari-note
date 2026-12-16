@@ -75,7 +75,7 @@ void main() {
       final repo = await pumpCard(tester);
       final seojun = rid('이서준');
       expect(profileName(tester), '이서준');
-      expect(find.text('은하수자리 · 담임 이수진'), findsOneWidget);
+      expect(find.text('은하수자리 · 담임 김하늘, 이수진'), findsOneWidget);
       expect(find.textContaining('만 19세 · 남', findRichText: true), findsOneWidget);
       final base = repo.baselineOf(seojun, _now).value;
       expect(find.text('${(base / 10).toStringAsFixed(1)}°'), findsWidgets);
@@ -197,7 +197,7 @@ void main() {
       container.read(residentCardTargetProvider.notifier).show(rid('박승민'));
       await tester.pumpAndSettle();
       expect(profileName(tester), '박승민');
-      expect(find.text('고래자리 · 담임 정하은'), findsOneWidget);
+      expect(find.textContaining('고래자리 · 담임 정하은, '), findsOneWidget);
 
       // 다이얼로 바꾼 뒤 같은 별님을 다시 보내도 따라간다
       await tester.tap(find.text('재희').first);

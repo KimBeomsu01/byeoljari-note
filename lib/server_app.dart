@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'app.dart';
 import 'core/ds.dart';
@@ -44,13 +45,21 @@ class _ServerAppState extends State<ServerApp> {
   bool busy = false;
   String? error;
 
+  /// 처음 열 때 저장된 로그인으로 이어 여는 중. 이때는 로그인 화면을 그리지 않는다 (잠깐 보였다 사라지지 않게).
+  bool restoring = false;
+
   String get kind => screenKindOf(widget.path);
   bool get isPc => kind != 'mobile';
 
   @override
   void initState() {
     super.initState();
-    if (widget.path != '/login' && widget.path != '/login/') _open();
+    if (widget.path != '/login' && widget.path != '/login/') {
+      restoring = true;
+      _open().whenComplete(() {
+        if (mounted) setState(() => restoring = false);
+      });
+    }
   }
 
   @override
@@ -258,8 +267,11 @@ class _ServerAppState extends State<ServerApp> {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       scrollBehavior: const AppScrollBehavior(),
       // 로그인 화면에서 뒤로가기를 눌러도 앱 밖(이전 사이트 · 홈 화면)으로 나가지 않는다.
-      home: PopScope(canPop: false, child: _LoginPage(
+      home: restoring
+          ? const Scaffold(body: Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))))
+          : PopScope(canPop: false, child: _LoginPage(
         pc: isPc,
+        pcUrl: widget.api.resolve('../pc'),
         login: login,
         password: password,
         busy: busy,
@@ -298,6 +310,7 @@ class _ServerAppState extends State<ServerApp> {
 class _LoginPage extends StatelessWidget {
   const _LoginPage({
     required this.pc,
+    required this.pcUrl,
     required this.login,
     required this.password,
     required this.busy,
@@ -309,6 +322,9 @@ class _LoginPage extends StatelessWidget {
     this.onSignup,
   });
   final bool pc;
+
+  /// 관리자 페이지 주소 (모바일 로그인 화면 아래에 적고, 누르면 기본 브라우저에서 연다).
+  final Uri pcUrl;
 
   /// [회원가입] (가입 화면을 연다).
   final void Function(BuildContext context)? onSignup;
@@ -488,13 +504,26 @@ class _LoginPage extends StatelessWidget {
                         ],
                       ),
                     ),
-                    // 주소 안내는 웹에서만 (설치형 앱은 주소가 없다)
-                    if (kIsWeb) ...[
+                    // 모바일 화면: 관리자 페이지 주소. 누르면 기본 브라우저(웹은 새 탭)에서 열린다. 관리자 페이지에는 안내가 없다.
+                    if (!pc) ...[
                       const SizedBox(height: 16),
-                      Text(
-                        pc ? '모바일 화면은 주소 끝의 /pc 를 빼고 열어요.' : 'PC 화면은 주소 끝에 /pc 를 붙여서 열어요.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: T.caption, color: Ds.gray500),
+                      InkWell(
+                        key: const Key('login-pc-link'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => launchUrl(pcUrl, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          child: Text.rich(
+                            TextSpan(text: '관리자 페이지  ', children: [
+                              TextSpan(
+                                text: '$pcUrl',
+                                style: const TextStyle(color: Ds.blue500, fontWeight: FontWeight.w600, decoration: TextDecoration.underline, decorationColor: Ds.blue500),
+                              ),
+                            ]),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: T.caption, color: Ds.gray500),
+                          ),
+                        ),
                       ),
                     ],
                   ],

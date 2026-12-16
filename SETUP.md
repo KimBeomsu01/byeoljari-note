@@ -49,7 +49,8 @@ git checkout bnote_2.00
 | 값 | 뜻 |
 |---|---|
 | `POSTGRES_PASSWORD` | DB 비밀번호. DB를 처음 만들 때 정해져요 |
-| `APP_ADMIN_PASSWORD` | 첫 관리자 계정(`admin`)의 비밀번호 |
+| `APP_ADMIN_PASSWORD` | 첫 관리자 계정(`admin`)의 처음 비밀번호. `admin`이 화면에서 스스로 바꾼 뒤로는 서버를 다시 켜도 바꾼 값이 유지돼요 |
+| `APP_ADMIN_RESET` | `1`로 적고 서버를 다시 켜면 `admin` 비밀번호가 `APP_ADMIN_PASSWORD`로 되돌아가요 (잊어버렸을 때만. 되돌린 뒤 이 줄은 지워요) |
 | `ANTHROPIC_API_KEY` | (선택) 정기약의 처방전 사진 읽기에 쓰는 Claude 열쇠. 비워 두면 직접 적는 방식만 돼요 |
 
 ## 4. 화면 빌드

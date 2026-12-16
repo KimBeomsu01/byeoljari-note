@@ -22,7 +22,8 @@ class EntryConfirmBar extends ConsumerWidget {
       waiting: [for (final t in targets) if (!repo.isConfirmed(e.id, t)) repo.staff(t).name],
       isTarget: targets.contains(me) && !confirmed,
       confirmed: confirmed,
-      showButton: e.authorId != me,
+      // 쓴 사람과 간호 선생님 · 관리자 역할에게는 [확인했어요]가 없다.
+      showButton: e.authorId != me && repo.isHomeroomRole(me),
       onConfirm: () {
         repo.confirm(e.id, me);
         showDsToast(context, '확인했다고 알렸어요');

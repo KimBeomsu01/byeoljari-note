@@ -80,7 +80,7 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('프로필: 첫 관리자(admin)는 비밀번호 바꾸기가 없다 (서버 설정에서 정한다)', (tester) async {
+  testWidgets('프로필: 첫 관리자(admin)도 비밀번호 바꾸기가 있다', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -97,10 +97,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.byTooltip('프로필'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('change-password')), findsNothing);
+    expect(find.byKey(const Key('change-password')), findsOneWidget);
   });
 
-  testWidgets('관리자 페이지 › 선생님 관리: [비밀번호]로 선생님 비밀번호를 다시 정한다 (admin 줄에는 없다)', (tester) async {
+  testWidgets('관리자 페이지 › 선생님 관리: [비밀번호]로 선생님 비밀번호를 다시 정한다 (admin 줄에는 admin 본인의 비밀번호 · 담당 반 버튼이 있다)', (tester) async {
     tester.view.physicalSize = const Size(1440, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -118,7 +118,9 @@ void main() {
       child: const MaterialApp(home: Scaffold(body: PcTeachersPage())),
     ));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('password-admin')), findsNothing);
+    expect(find.byKey(const ValueKey('password-admin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('classes-admin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('archive-admin')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('password-teacher1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pw-current')), findsNothing, reason: '관리자는 지금 비밀번호를 몰라도 된다');

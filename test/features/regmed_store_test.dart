@@ -85,6 +85,8 @@ void main() {
     await rx('lee', '2026-12-03', [(name: '오메프라졸캡슐 20mg', days: 90)]);
     await store.markDone(store.activeOf('lee').single, by: 'nurse', residentName: '이도담');
     expect(store.rowOf('lee'), isNull);
+    // 대신 "모두 완료" 묶음에 남아서 다시 열 수 있다
+    expect(store.allDoneIds(['lee', 'han']), ['lee']);
   });
 
   test('직접 추가한 약은 오늘 받은 것으로, 처방전 없이 들어간다', () async {

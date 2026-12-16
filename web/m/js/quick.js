@@ -1,7 +1,7 @@
 // 03 체온 측정 (퀵): 탭 바 가운데 버튼으로 여는 층. 반 다이얼 → 별님 다이얼 → 큰 체온 → 링 다이얼(돌리기 · −/+ · 0.5초 눌러 기록) → 프리셋 → 간호쌤 호출.
 // 기록은 저장소 saveMeasurement 하나 (Flutter와 같은 글 · 측정). 앱은 고온 · 저온을 판정하지 않고 평소 범위 밖일 때 색만.
 import { app, mutate, photoUrl } from './core.js';
-import { esc, icon, pushLayer, haptic } from './ui.js';
+import { esc, icon, pushLayer, haptic, dialog } from './ui.js';
 import { fmtTemp, minTemp, maxTemp, relTime, shortName, defaultBaseline, hhmm, ms } from './repo.js';
 import { nurseCallDialog, cancelNurseCallDialog } from './pages.js';
 
@@ -59,8 +59,16 @@ export function toggleQuick() {
   else openQuick();
 }
 
+/// 기록하려 할 때: 담당 반이 없으면 창을 띄우고 true (하던 일을 멈춘다).
+export function blockedWithoutClass() {
+  if (!app.repo.hasNoClass(app.me)) return false;
+  dialog({ title: '담당 반이 없어요', body: '관리자에게 문의해 담당 반을 설정해 주세요.', actions: [{ label: '확인', value: true, primary: true }] });
+  return true;
+}
+
 /// 연다. [residentId]가 있으면 그 별님, [replaceEntryId]면 그 체온 글을 다시 잰 값으로 덮어쓴다.
 export function openQuick(residentId = null, replaceEntryId = null) {
+  if (blockedWithoutClass()) return;
   init();
   if (residentId) {
     const r = app.repo.resident(residentId);

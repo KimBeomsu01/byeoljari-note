@@ -81,6 +81,13 @@ class SaveResult {
 /// 자료 묶음. 시연 DB(가상 자료) / 개발 DB(예시만).
 enum Dataset { demo, dev }
 
+/// 기록 · 고치기를 막은 까닭 (창의 제목과 글).
+class ClassDenied {
+  const ClassDenied(this.title, this.body);
+  final String title;
+  final String body;
+}
+
 class InMemoryRepository extends ChangeNotifier {
   /// [snapshot]이 있으면 그 상태로, 없으면 [dataset]의 처음 상태로 연다.
   InMemoryRepository({this.dataset = Dataset.demo, String? snapshot, this.store, DateTime Function()? clock})
@@ -389,26 +396,86 @@ class InMemoryRepository extends ChangeNotifier {
     };
   }
 
+  /// 담임이 될 수 있는 직종인지: 간호 선생님 · 관리자 역할은 반 담당이어도 담임 목록에 넣지 않는다.
+  bool isHomeroomRole(String staffId) {
+    final role = staff(staffId).role;
+    return role != Role.nurse && role != Role.office;
+  }
+
+  /// 반 담임 선생님 이름들 (이름순 — 정한 순서는 따지지 않는다). 간호 선생님 · 관리자 역할은 넣지 않는다. 없으면 '없음'.
+  String teacherNamesOf(String classId) {
+    final names = [for (final t in teachersOf(classId)) if (isHomeroomRole(t)) staff(t).name]..sort();
+    return names.isEmpty ? '없음' : names.join(', ');
+  }
+
   /// 이 선생님이 담당하는 반 (담임 · 담당 · 배치).
   Set<String> classesOf(String staffId) => {
         for (final c in classes)
           if (teachersOf(c.id).contains(staffId)) c.id,
       };
 
-  /// 체온을 잴 수 있는 반. 간호·사무·원장·의사·야간 당직은 전체, 생활관 선생님은 권한 반 (없으면 담당 반, 그것도 없으면 전체).
+  /// 담당 반이 없는 생활관 선생님 (야간 당직 · 권한 반을 따로 정한 사람은 아니다).
+  /// 모든 반을 보기만 하고, 기록하거나 고치지는 못한다.
+  bool hasNoClass(String staffId) {
+    final s = _staff.where((x) => x.id == staffId).firstOrNull;
+    if (s == null || s.role != Role.care) return false;
+    if ((_shiftTemplate['night'] ?? const []).contains(staffId)) return false;
+    if (_permissions[staffId] != null) return false;
+    return classesOf(staffId).isEmpty;
+  }
+
+  /// 체온을 재고 기록할 수 있는 반. 간호·사무·원장·의사·야간 당직은 전체, 생활관 선생님은 권한 반 (없으면 담당 반, 그것도 없으면 없다).
   Set<String> measurableClasses(String staffId) {
     final all = {for (final c in classes) c.id};
     final s = _staff.where((x) => x.id == staffId).firstOrNull;
+    // 간호 선생님: 담당 반을 정했으면 그 반만, 안 정했으면 모든 반.
+    if (s != null && s.role == Role.nurse) {
+      final mine = classesOf(staffId);
+      return mine.isEmpty ? all : mine;
+    }
     if (s == null || s.role != Role.care) return all;
     if ((_shiftTemplate['night'] ?? const []).contains(staffId)) return all;
     final p = _permissions[staffId];
     if (p != null) return p.where(all.contains).toSet();
-    final mine = classesOf(staffId);
-    return mine.isNotEmpty ? mine : all;
+    return classesOf(staffId);
   }
 
-  /// 모바일(체온 측정 · 인수인계 · 별님카드)에 보이는 "내 담당 반". 체온을 잴 수 있는 반과 같다.
-  Set<String> myClasses(String staffId) => measurableClasses(staffId);
+  /// 모바일(체온 측정 · 인수인계 · 별님카드)에 보이는 "내 담당 반". 기록할 수 있는 반과 같다.
+  /// 담당 반이 없는 생활관 선생님에게는 모든 반이 보인다 (보기만).
+  Set<String> myClasses(String staffId) => hasNoClass(staffId) ? {for (final c in classes) c.id} : measurableClasses(staffId);
+
+  /// 별님 · 반 정보를 고칠 수 있는 반 (관리자 페이지). 생활관 선생님은 담당 반만, 간호 선생님은 없다, 그 밖(관리자 등)은 전체.
+  Set<String> editableClasses(String staffId) {
+    final s = _staff.where((x) => x.id == staffId).firstOrNull;
+    if (s != null && s.role == Role.nurse) return const {};
+    if (s == null || s.role != Role.care) return {for (final c in classes) c.id};
+    return classesOf(staffId);
+  }
+
+  /// 관리자 역할 (직종이 관리자이거나 첫 관리자 admin). 관리자 페이지 권한 · 비밀번호 다시 정하기 · 관리자 역할 주기는 이 사람만 한다.
+  bool isManager(String staffId) =>
+      staffId == 'admin' || _staff.any((x) => x.id == staffId && x.role == Role.office);
+
+  /// 관리자 페이지 '별님 관리'에 보이는 반. 고칠 수 있는 반만 보이고, 하나도 없으면 모든 반이 보인다 (보기만).
+  Set<String> adminVisibleClasses(String staffId) {
+    final s = _staff.where((x) => x.id == staffId).firstOrNull;
+    final mine = s != null && s.role == Role.nurse ? classesOf(staffId) : editableClasses(staffId);
+    return mine.isEmpty ? {for (final c in classes) c.id} : mine;
+  }
+
+  /// 기록 · 고치기를 막아야 하면 그 까닭 (아니면 null).
+  /// [classId] 없이: 담당 반이 없는지만 본다. [classId] 와 함께: 그 반의 별님 · 반 정보를 고칠 수 있는지도 본다.
+  ClassDenied? classDenied(String staffId, [String? classId]) {
+    if (hasNoClass(staffId)) return const ClassDenied('담당 반이 없어요', '관리자에게 문의해 담당 반을 설정해 주세요.');
+    final s = _staff.where((x) => x.id == staffId).firstOrNull;
+    if (classId != null && s != null && s.role == Role.nurse) {
+      return const ClassDenied('간호 선생님은 고칠 수 없어요', '별님 추가 · 정보 고치기 · 아카이브는 담당 생활 선생님이나 관리자가 해요.');
+    }
+    if (classId != null && !editableClasses(staffId).contains(classId)) {
+      return const ClassDenied('내 담당 반이 아니에요', '담당 반의 별님만 추가하거나 고칠 수 있어요.');
+    }
+    return null;
+  }
 
   /// 이 기록이 내 담당 반 것인지. 반이 없는 기록(시설 전체 공지 등)은 모두에게 보인다.
   bool isMyEntry(Entry e, Set<String> mine) {
@@ -646,11 +713,15 @@ class InMemoryRepository extends ChangeNotifier {
   void saveMedGuide(String body, {required String by}) =>
       saveMedGuideBlocks([MedGuideBlock(id: newBlockId(), type: MedBlockType.text, text: body)], by: by);
 
-  // ── "확인해 주세요" 글: 같은 반 담당 선생님(쓴 사람 빼고)이 확인한다.
+  // ── "확인해 주세요" 글: 같은 반 담임 선생님(쓴 사람 빼고)이 확인한다.
+  //    간호 선생님 · 관리자 역할은 반 담당이어도 확인할 사람이 아니다 (글은 보고, 스스로 "확인해 주세요" 글을 쓸 수는 있다).
   Set<String> confirmTargets(Entry e) {
     final cls = e.classId ?? (e.residentId == null ? null : _residents.where((r) => r.id == e.residentId).firstOrNull?.classId);
     if (cls == null) return {};
-    return teachersOf(cls)..remove(e.authorId);
+    return {
+      for (final t in teachersOf(cls))
+        if (t != e.authorId && isHomeroomRole(t)) t,
+    };
   }
 
   bool isConfirmed(String entryId, String staffId) =>

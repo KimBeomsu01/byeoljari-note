@@ -303,6 +303,11 @@ export class RegStore {
   hasDoc(residentId, issuedOn) { return hasDoc(this.data, residentId, issuedOn); }
   rowOf(residentId, today = this.today()) { return rowOf(this.data, residentId, today); }
   rows(residentIds, today = this.today()) { return rowsOf(this.data, residentIds, today); }
+  /// 오늘 약을 모두 완료한 별님 (남은 약이 없고, 마지막 완료가 오늘이다). 목록 맨 아래에 따로 보인다. 밤 12시가 지나면 비워진다.
+  allDoneIds(residentIds, today = this.today()) {
+    return [...residentIds].filter((id) => !activeOf(this.data, id).length
+      && doneOf(this.data, id).some((x) => timeOf(x.doneAt) && ymd(new Date(timeOf(x.doneAt))) === today));
+  }
   /// 2주 안에 떨어지는 별님 수 (인수인계 블록의 숫자)
   urgentCount(residentIds, today = this.today()) { return this.rows(residentIds, today).filter((r) => r.urgent).length; }
 

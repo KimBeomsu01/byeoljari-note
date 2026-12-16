@@ -52,7 +52,7 @@ function login(error = null) {
       <button class="btn violet h52 full press" style="margin-top:20px" type="submit">로그인</button>
       <button class="linkbtn" style="margin-top:8px" type="button" data-signup>처음이세요? 회원가입</button>
     </form>
-    <div style="margin-top:16px;text-align:center;font-size:var(--f12);color:var(--g500)">예전 화면은 주소 끝의 /m 을 빼고, PC 화면은 /pc 를 붙여서 열어요.</div>
+    <div style="margin-top:16px;text-align:center;font-size:var(--f12);line-height:1.6;color:var(--g500);overflow-wrap:anywhere">관리자 페이지 <a data-pc href="${esc(location.origin)}/pc" target="_blank" rel="noopener" style="color:var(--blue, #3182F6);font-weight:600;text-decoration:underline">${esc(location.origin)}/pc</a></div>
   </div></div>`;
   const form = root.querySelector('form');
   const errBox = form.querySelector('.err');

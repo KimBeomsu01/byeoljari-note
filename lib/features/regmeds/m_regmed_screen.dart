@@ -45,6 +45,7 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
     final rows = store.rows(regMedResidentIds(repo, store, ref.watch(currentUserProvider)));
     final urgent = [for (final r in rows) if (r.urgent) r];
     final rest = [for (final r in rows) if (!r.urgent) r];
+    final allDone = store.allDoneIds(regMedResidentIds(repo, store, ref.watch(currentUserProvider)));
 
     return Scaffold(
       backgroundColor: Ds.bg,
@@ -72,7 +73,7 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
                   DsButton('다시 하기', kind: DsButtonKind.gray, height: 48, expand: true, onPressed: store.loading ? null : store.load),
                 ]),
               ),
-          ] else if (rows.isEmpty) ...[
+          ] else if (rows.isEmpty && allDone.isEmpty) ...[
             const SizedBox(height: 24),
             DsCard(
               child: Text(canEdit ? '아직 정기약이 없어요.\n위 [처방전 올리기]로 처방전을 올려 주세요.' : '담당 별님의 정기약이 아직 없어요.',
@@ -90,6 +91,40 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
               onTap: rest.isEmpty ? null : () => setState(() => _restFolded = !_restFolded),
             ),
             if (rest.isNotEmpty && !_restFolded) _RowsCard(rows: rest),
+            // 약을 모두 완료한 별님: 목록에서 사라지지 않고 여기 남는다 (눌러서 다시 보고 돌려보낸다).
+            if (allDone.isNotEmpty) ...[
+              _GroupTitle(key: const Key('regmed-group-done'), dot: Ds.gray300, text: '모두 완료했어요 ${allDone.length}명'),
+              DsCard(
+                shadow: Ds.shadowCard,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(children: [
+                  for (final (i, id) in allDone.indexed) ...[
+                    if (i > 0) const Divider(height: 1, thickness: 1, indent: 20, endIndent: 16, color: Ds.gray100),
+                    InkWell(
+                      key: Key('regmed-row-$id'),
+                      onTap: () => openRegMedDetail(context, id),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 6, 16, 6),
+                          child: Row(children: [
+                            Expanded(
+                              child: Text(repo.resident(id).name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: T.bodyMd, height: 1.4, fontWeight: FontWeight.w600, color: Ds.gray900)),
+                            ),
+                            const SizedBox(width: 8),
+                            Text('완료 ${store.doneOf(id).length}개',
+                                style: const TextStyle(fontSize: T.caption, height: 1.4, color: Ds.gray500)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ],
+                ]),
+              ),
+            ],
           ],
         ],
       ),

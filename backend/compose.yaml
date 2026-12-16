@@ -27,6 +27,7 @@ services:
       APP_ACCOUNTS: ${APP_ACCOUNTS:-}
       APP_MAIN_DB: ${APP_MAIN_DB:-byeoljari_main}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
+      APP_ADMIN_RESET: ${APP_ADMIN_RESET:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-http://localhost:8093}
     ports:

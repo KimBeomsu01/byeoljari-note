@@ -48,6 +48,14 @@ Future<void> openMainDb(Map<String, String> env) async {
       decided_by text
     )
   ''');
+  // 아카이브(그만둔 선생님: 로그인 · 모든 기능 정지, 되돌릴 수 있다) 상태를 받도록 검사를 바꾼다.
+  await db.execute('ALTER TABLE byeoljari_new2.app_user DROP CONSTRAINT IF EXISTS app_user_status_check');
+  await db.execute(
+      "ALTER TABLE byeoljari_new2.app_user ADD CONSTRAINT app_user_status_check CHECK (status IN ('pending','approved','rejected','archived'))");
+  await db.execute('ALTER TABLE byeoljari_new2.app_user ADD COLUMN IF NOT EXISTS own_password boolean NOT NULL DEFAULT false');
+  // 첫 관리자(admin) 비밀번호: 처음에는 .env 의 APP_ADMIN_PASSWORD. admin 이 화면에서 스스로 바꾼 뒤로는 그 값을 지킨다.
+  // 잊어버렸을 때: .env 에 APP_ADMIN_RESET=1 을 적고 서버를 다시 켜면 APP_ADMIN_PASSWORD 로 되돌아간다 (되돌린 뒤 그 줄은 지운다).
+  final adminReset = env['APP_ADMIN_RESET'] == '1';
   final adminPassword = env['APP_ADMIN_PASSWORD'];
   if (adminPassword != null && adminPassword.isNotEmpty) {
     final (salt, hash) = hashPassword(adminPassword);
@@ -55,9 +63,10 @@ Future<void> openMainDb(Map<String, String> env) async {
       Sql.named('''
         INSERT INTO byeoljari_new2.app_user (id,name,salt,hash,status,admin,decided_at,decided_by)
         VALUES ('admin','관리자',@salt,@hash,'approved',true,now(),'system')
-        ON CONFLICT (id) DO UPDATE SET salt=EXCLUDED.salt, hash=EXCLUDED.hash
+        ON CONFLICT (id) DO UPDATE SET salt=EXCLUDED.salt, hash=EXCLUDED.hash, own_password=false
+          WHERE @reset OR NOT byeoljari_new2.app_user.own_password
       '''),
-      parameters: {'salt': salt, 'hash': hash},
+      parameters: {'salt': salt, 'hash': hash, 'reset': adminReset},
     );
   }
   // 접속 기록: 누가 · 언제 · 어디서 · 무엇을 (로그인 · 저장 · 계정 관리). 서버에만 남기고 화면에는 보여 주지 않는다.
@@ -119,10 +128,6 @@ Future<void> handleMyPassword(HttpRequest req, String me, String? token) async {
   final res = req.response;
   final body = await readJson(req);
   final current = body['current'], next = body['password'];
-  if (me == 'admin') {
-    json(res, 400, {'error': '첫 관리자 비밀번호는 서버 설정(.env)에서 바꿔요.'});
-    return;
-  }
   if (tooMany('pwchange|$me', 5, loginWindow)) {
     json(res, 429, {'error': '지금 비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요.'});
     return;
@@ -145,7 +150,8 @@ Future<void> handleMyPassword(HttpRequest req, String me, String? token) async {
   }
   final (salt, hash) = hashPassword(next);
   await db.execute(
-    Sql.named('UPDATE byeoljari_new2.app_user SET salt=@salt, hash=@hash WHERE id=@id'),
+    // own_password: 스스로 바꾼 비밀번호 (첫 관리자는 이 뒤로 서버를 다시 켜도 .env 값으로 덮어쓰지 않는다)
+    Sql.named('UPDATE byeoljari_new2.app_user SET salt=@salt, hash=@hash, own_password=true WHERE id=@id'),
     parameters: {'id': me, 'salt': salt, 'hash': hash},
   );
   sessions.removeWhere((t, s) => s.member && s.login == me && t != token);
@@ -237,6 +243,7 @@ Future<(int, String)?> checkMemberLogin(String id, Object? password, String scre
   if (!_sameBytes(hash, row['hash'] as String)) return (401, '아이디와 비밀번호를 확인해 주세요.');
   if (row['status'] == 'pending') return (403, '가입 승인을 기다리고 있어요. 관리자가 승인하면 로그인할 수 있어요.');
   if (row['status'] == 'rejected') return (403, '가입이 승인되지 않았어요. 관리자에게 물어봐 주세요.');
+  if (row['status'] == 'archived') return (403, '사용이 중지된 계정이에요. 관리자에게 물어봐 주세요.');
   if (screen == 'pc' && row['admin'] != true) return (403, '관리자 페이지 권한이 없는 계정이에요. 관리자에게 권한을 받아 주세요.');
   return null;
 }
@@ -316,6 +323,15 @@ Future<void> handleSignupClasses(HttpRequest req) async {
   });
 }
 
+/// 관리자 역할: 명단의 직종이 관리자(office)이거나 첫 관리자(admin).
+Future<bool> isManager(String id) async {
+  if (id == 'admin') return true;
+  final rows = await mainDb!.execute("SELECT state->'roster'->'staff' FROM byeoljari_new2.snapshot WHERE id=1");
+  final staff = rows.isEmpty ? null : rows.single[0];
+  if (staff is! List) return false;
+  return staff.any((s) => s is Map && s['id'] == id && s['role'] == 'office');
+}
+
 /// 관리자: 회원 목록 · 승인 · 거절 · 관리자 페이지 권한. 요청할 때마다 관리자인지 DB에서 다시 본다.
 Future<void> handleUsers(HttpRequest req, String me) async {
   final db = mainDb!;
@@ -345,8 +361,18 @@ Future<void> handleUsers(HttpRequest req, String me) async {
     json(res, 404, {'error': '그런 계정이 없어요.'});
     return;
   }
-  // 비밀번호 다시 정하기 (잊어버렸을 때 관리자가). 첫 관리자(admin)는 .env 의 값으로만 정한다.
+  // 비밀번호 다시 정하기 · 관리자 페이지 권한은 관리자 역할(직종 관리자 · admin)만. 첫 관리자(admin) 계정은 누구도 바꾸지 못한다.
   final newPassword = body['password'];
+  if (newPassword != null || body['admin'] is bool) {
+    if (!await isManager(me)) {
+      json(res, 403, {'error': '관리자 역할인 선생님만 할 수 있어요.'});
+      return;
+    }
+  }
+  if (target.id == 'admin' && me != 'admin') {
+    json(res, 403, {'error': '첫 관리자 계정은 바꿀 수 없어요.'});
+    return;
+  }
   if (newPassword != null) {
     if (newPassword is! String || newPassword.length < minPasswordLength || newPassword.length > 64) {
       json(res, 400, {'error': '비밀번호는 $minPasswordLength자 이상으로 적어 주세요.'});
@@ -371,9 +397,22 @@ Future<void> handleUsers(HttpRequest req, String me) async {
     json(res, 400, {'error': '내 계정의 관리자 권한은 끌 수 없어요.'});
     return;
   }
-  if (status != null && !const {'approved', 'rejected', 'pending'}.contains(status)) {
+  if (status != null && !const {'approved', 'rejected', 'pending', 'archived'}.contains(status)) {
     json(res, 400, {'error': '상태를 확인해 주세요.'});
     return;
+  }
+  // 아카이브로 보내기 · 되돌리기: 관리자 역할(직종 관리자 · admin)만. 관리자 역할인 계정은 admin 만.
+  if (status != null && status != target.status && (status == 'archived' || target.status == 'archived')) {
+    if (!await isManager(me)) {
+      json(res, 403, {'error': '관리자 역할인 선생님만 할 수 있어요.'});
+      return;
+    }
+    if (me != 'admin' && await isManager(target.id)) {
+      json(res, 403, {'error': '관리자 역할인 계정은 첫 관리자(admin)만 아카이브할 수 있어요.'});
+      return;
+    }
+    // 그 계정으로 로그인해 있던 기기는 모두 끊는다
+    if (status == 'archived') sessions.removeWhere((_, s) => s.member && s.login == target.id);
   }
   await db.execute(
     Sql.named('''
