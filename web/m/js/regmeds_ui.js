@@ -5,7 +5,7 @@ import { esc, icon, sheet, dialog, customDialog, page, toast, haptic, pushLayer 
 import { request, ApiError } from './store.js';
 import {
   RegStore, ymd, isYmd, addDays, daysBetween, monthDay, monthDayWeek, dotDate, slashDate,
-  cleanDays, toneOf, leftWords, leftShort, matchResident, MAX_DAYS,
+  cleanDays, toneOf, leftWords, leftShort, matchResident, birthMismatch, MAX_DAYS,
 } from './regmeds.js';
 
 const API = new URL('../api/', document.baseURI).href;
@@ -315,6 +315,9 @@ async function afterRead(read) {
   const { doc, error } = await st.applyPrescription({ residentId: rid, issuedOn: issued, photoUrl: read.photoUrl ?? null, drugs, by: app.me, residentName: r.name });
   if (!doc) { toast(error || '저장하지 못했어요. 다시 해 주세요.', { error: true }); return; }
   haptic();
+  // 생년월일이 다르면 알리기만 한다 (약은 이미 등록했다)
+  const wrongBirth = read.ai === true ? birthMismatch(r, read.birth6) : null;
+  if (wrongBirth) await dialog({ title: '약은 등록했어요. 생년월일이 달라요', body: wrongBirth, actions: [{ label: '확인', value: true, primary: true }] });
   if (read.ai !== true || !drugs.length) {
     // 읽은 약이 없다: 빈 줄 하나를 열어 바로 적게 한다
     toast('처방전을 올렸어요. 약을 적어 주세요');

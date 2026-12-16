@@ -195,6 +195,20 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
     if (!mounted) return;
     if (applied.doc == null) return regToastError(context, applied.error ?? '저장하지 못했어요. 다시 해 주세요.');
 
+    // 생년월일이 다르면 알리기만 한다 (약은 이미 등록했다)
+    final wrongBirth = read.ai ? birthMismatch(resident, read.birth6) : null;
+    if (wrongBirth != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('약은 등록했어요. 생년월일이 달라요'),
+          content: Text(wrongBirth),
+          actions: [FilledButton(key: const Key('regmed-birth-ok'), onPressed: () => Navigator.pop(d), child: const Text('확인'))],
+        ),
+      );
+      if (!mounted) return;
+    }
+
     // 7. 읽은 약이 있으면 확인 창, 없으면 바로 적는 창
     if (!read.ai || read.drugs.isEmpty) {
       await showRegDetailDialog(context, resident: resident, startWithNewLine: true);

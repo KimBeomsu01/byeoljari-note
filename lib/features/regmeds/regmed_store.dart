@@ -329,6 +329,17 @@ class RxRead {
   return (match: null, candidates: byBirth.isEmpty ? byName : byBirth, sameNameAndBirth: byBirth.length > 1);
 }
 
+/// 처방전에서 읽은 생년월일(YYMMDD)이 별님 정보와 다르면 알릴 글. 같거나, 어느 한쪽이 없으면 null.
+String? birthMismatch(Resident r, String birth6) {
+  final b = r.birthDate;
+  if (b == null || !RegExp(r'^\d{6}$').hasMatch(birth6)) return null;
+  String two(int n) => (n % 100).toString().padLeft(2, '0');
+  final mine = '${two(b.year)}${two(b.month)}${two(b.day)}';
+  if (mine == birth6) return null;
+  String dots(String s) => '${s.substring(0, 2)}.${s.substring(2, 4)}.${s.substring(4)}';
+  return '처방전은 ${dots(birth6)}생, ${r.name} 별님 정보는 ${dots(mine)}생이에요. 맞는 별님인지 확인해 주세요.';
+}
+
 // ── 서버
 
 class RegMedError implements Exception {

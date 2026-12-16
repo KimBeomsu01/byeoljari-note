@@ -122,6 +122,20 @@ Future<void> _applyRead(BuildContext context, WidgetRef ref, RxRead read) async 
   if (!context.mounted) return;
   if (applied.error != null) return showRegError(context, applied.error!);
 
+  // 생년월일이 다르면 알리기만 한다 (약은 이미 등록했다)
+  final wrongBirth = read.ai ? birthMismatch(resident, read.birth6) : null;
+  if (wrongBirth != null) {
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('약은 등록했어요. 생년월일이 달라요'),
+        content: Text(wrongBirth),
+        actions: [FilledButton(key: const Key('regmed-birth-ok'), onPressed: () => Navigator.pop(d), child: const Text('확인'))],
+      ),
+    );
+    if (!context.mounted) return;
+  }
+
   // 약을 하나도 못 읽었으면 바로 정기약 화면에서 적게 한다 (빈 줄 하나를 열어 둔다).
   if (drugs.isEmpty) {
     await openRegMedDetail(context, resident.id, addLine: true);

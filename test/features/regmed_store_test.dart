@@ -129,6 +129,12 @@ void main() {
       final m = matchResident(all, '쌍둥이', '000101');
       expect([m.match, m.candidates.length, m.sameNameAndBirth], [null, 2, true]);
     });
+    test('생년월일이 다르면 알릴 글이 나온다 (같거나 못 읽었으면 없다)', () {
+      expect(birthMismatch(all[2], '980903'), isNull);
+      expect(birthMismatch(all[2], ''), isNull);
+      expect(birthMismatch(r('x', '생일없음'), '980903'), isNull);
+      expect(birthMismatch(all[2], '990903'), '처방전은 99.09.03생, 서다온 별님 정보는 98.09.03생이에요. 맞는 별님인지 확인해 주세요.');
+    });
     test('이름이 없으면 모든 별님에서 고르게', () {
       final m = matchResident(all, '없는이름', '950412');
       expect([m.match, m.candidates.length], [null, 5]);

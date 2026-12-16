@@ -133,6 +133,17 @@ export function rowsOf(data, residentIds, today = ymd()) {
 ///  - 이름이 같은 별님이 한 명이면 그 별님.
 ///  - 여럿이면 생년월일(YYMMDD)까지 같은 별님. 한 명이면 그 별님.
 ///  - 그래도 여럿이면 candidates 에서 고르게 한다. 이름이 맞는 별님이 없으면 candidates 는 모든 별님.
+/// 처방전에서 읽은 생년월일(YYMMDD)이 별님 정보와 다르면 알릴 글. 같거나, 어느 한쪽이 없으면 null.
+export function birthMismatch(resident, birth6) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(resident?.birthDate ?? ''));
+  const b = String(birth6 ?? '');
+  if (!m || !/^\d{6}$/.test(b)) return null;
+  const mine = m[1].slice(2) + m[2] + m[3];
+  if (mine === b) return null;
+  const dots = (s) => `${s.slice(0, 2)}.${s.slice(2, 4)}.${s.slice(4)}`;
+  return `처방전은 ${dots(b)}생, ${resident.name} 별님 정보는 ${dots(mine)}생이에요. 맞는 별님인지 확인해 주세요.`;
+}
+
 export function matchResident(residents, name, birth6) {
   const clean = (s) => String(s ?? '').replace(/\s/g, '');
   const wanted = clean(name);
