@@ -482,7 +482,7 @@ class _ReserveBodyState extends ConsumerState<_ReserveBody> {
 
 // ─────────────────────────────── 완료한 약 보기
 
-/// 완료한 약 목록. [돌려보내기]를 누르면 다시 목록으로 간다.
+/// 완료한 약 목록. [돌려보내기]를 누르면 다시 목록으로 간다 (보기만 하는 선생님에게는 그 버튼이 없다).
 Future<void> showRegDoneDialog(BuildContext context, {required Resident resident}) => showPcDialog<void>(
       context,
       maxWidth: 520,
@@ -518,25 +518,27 @@ Future<void> showRegDoneDialog(BuildContext context, {required Resident resident
                         Text(from(x), maxLines: 1, overflow: TextOverflow.ellipsis, style: mcText(12, color: Ds.gray500, height: 1.4)),
                       ]),
                     ),
-                    const SizedBox(width: 12),
-                    Material(
-                      color: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: const BorderSide(color: Ds.gray200)),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: ValueKey('regmed-restore-${x.id}'),
-                        onTap: () async {
-                          final error = await store.restore(x, residentName: resident.name);
-                          if (error != null && ctx.mounted) regToastError(ctx, error);
-                        },
-                        child: Container(
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          child: Text('돌려보내기', style: mcText(12, weight: FontWeight.w700, color: Ds.blue500, height: 1.2)),
+                    if (store.canEdit) ...[
+                      const SizedBox(width: 12),
+                      Material(
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: const BorderSide(color: Ds.gray200)),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: ValueKey('regmed-restore-${x.id}'),
+                          onTap: () async {
+                            final error = await store.restore(x, residentName: resident.name);
+                            if (error != null && ctx.mounted) regToastError(ctx, error);
+                          },
+                          child: Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            alignment: Alignment.center,
+                            child: Text('돌려보내기', style: mcText(12, weight: FontWeight.w700, color: Ds.blue500, height: 1.2)),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ]),
                 ),
             ]),

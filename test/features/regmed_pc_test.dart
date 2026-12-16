@@ -456,4 +456,139 @@ void main() {
     expect(find.text('2주 안에 떨어져요 2명'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  // ── 보기만 하는 다른 선생님 (서버가 canEdit: false 를 준다)
+
+  /// 서버가 "보기만" 이라고 답하는 메모리 저장.
+  RegMedApi viewOnlyApi() {
+    final mem = RegMedApi.memory();
+    return RegMedApi(load: () async => {...await mem.load(), 'canEdit': false}, save: mem.save, read: mem.read);
+  }
+
+  /// [className] 반만 맡은 생활관 선생님으로 들어온다.
+  Future<void> asTeacher(WidgetTester tester, String className) async {
+    final teacher = repo.addStaff(name: '다른쌤', role: Role.care);
+    repo.setClassTeachers(repo.classes.firstWhere((c) => c.name == className).id, [teacher.id], by: 'admin');
+    container.read(currentUserProvider.notifier).state = teacher.id;
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('보기만: 올리기 · 예약 날짜 버튼이 없고, 내 담당 별님만 보인다 (있는 예약은 글자로만)', (tester) async {
+    await pumpPage(tester, api: viewOnlyApi());
+    expect(store.canEdit, isFalse);
+    await asTeacher(tester, '은하수 자리');
+    expect(tester.takeException(), isNull);
+
+    expect(key('regmed-upload'), findsNothing);
+    expect(find.text('처방전 올리기'), findsNothing);
+    // 은하수 자리: 한가람 · 서다온 (2주 안) · 윤새벽 (여유). 왜요쌤 자리 별님은 안 보인다.
+    expect(find.text('2주 안에 떨어져요 2명'), findsOneWidget);
+    expect(find.text('여유 있어요 1명'), findsOneWidget);
+    for (final n in ['한가람', '서다온', '윤새벽']) {
+      expect(key('regmed-row-${rid(n)}'), findsOneWidget);
+    }
+    for (final n in ['김하람', '이도담']) {
+      expect(key('regmed-row-${rid(n)}'), findsNothing);
+    }
+
+    // 예약 날짜 버튼은 없다. 있는 예약은 보이지만 눌러도 창이 열리지 않는다.
+    expect(find.text('예약 날짜'), findsNothing);
+    expect(key('regmed-plan-${rid('한가람')}'), findsNothing);
+    expect(find.text('12월 22일 예약 · 새봄의원'), findsOneWidget);
+    await tap(tester, key('regmed-plan-${rid('서다온')}'));
+    expect(find.text('서다온 예약 날짜'), findsNothing);
+    expect(store.plans[rid('서다온')]!.date, '2026-12-22');
+
+    // 찾기는 그대로
+    await tester.enterText(key('regmed-search'), '하람');
+    await tester.pumpAndSettle();
+    expect(find.text('2주 안에 떨어져요 0명'), findsOneWidget);
+    expect(find.text('여유 있어요 0명'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('보기만: 메뉴의 빨간 숫자는 내 담당 별님만 센다', (tester) async {
+    await pumpWith(tester, const Scaffold(body: Center(child: PcRegMedRailBadge(child: SizedBox(width: 40, height: 40)))));
+    expect(find.descendant(of: find.byKey(const Key('regmed-rail-badge')), matching: find.text('2')), findsOneWidget);
+
+    // 왜요쌤 자리에는 2주 안에 떨어지는 별님이 없다
+    store.canEdit = false;
+    await asTeacher(tester, '왜요쌤 자리');
+    expect(find.byKey(const Key('regmed-rail-badge')), findsNothing);
+    // 은하수 자리로 옮기면 두 명
+    repo.setClassTeachers(repo.classes.firstWhere((c) => c.name == '왜요쌤 자리').id, [], by: 'admin');
+    await asTeacher(tester, '은하수 자리');
+    expect(find.descendant(of: find.byKey(const Key('regmed-rail-badge')), matching: find.text('2')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [1280.0, 1440.0]) {
+    testWidgets('보기만 · 폭 ${width.toInt()}: 상세 창은 보여 주기만 한다 (저장 · 완료 · 약 추가 없음, 칸은 고칠 수 없음)', (tester) async {
+      await pumpPage(tester, width: width, api: viewOnlyApi());
+      await asTeacher(tester, '은하수 자리');
+      final a = rid('한가람');
+      // 사진이 있는 처방전 하나, 완료한 약 하나
+      await tester.runAsync(() async {
+        final got = await store.applyPrescription(
+            residentId: a, issuedOn: '2026-12-01', photoUrl: '/api/photo/p1', drugs: [(name: '새 약', days: 60)], by: 'admin', residentName: '한가람');
+        expect(got.error, isNull);
+        expect(await store.markDone(item('비타민디정 1000IU'), by: 'admin', residentName: '한가람'), isNull);
+      });
+      await tester.pumpAndSettle();
+      final before = store.toData().toString();
+
+      await tap(tester, key('regmed-received-$a'));
+      expect(find.text('한가람 정기약'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(key('regmed-save'), findsNothing);
+      expect(find.text('저장'), findsNothing);
+      expect(key('regmed-close'), findsOneWidget);
+      expect(key('regmed-add'), findsNothing);
+      expect(find.text('+ 약 추가하기'), findsNothing);
+      expect(find.text('완료'), findsNothing);
+      expect(find.byTooltip('날짜 바꾸기'), findsNothing);
+      expect(find.text('처방전 보기'), findsOneWidget); // 사진은 볼 수 있다
+
+      // 약품명 · 일수 · 병원: 보이지만 고칠 수 없다
+      final levo = item('레보티록신정 50mcg');
+      expect(key('regmed-done-${levo.id}'), findsNothing);
+      final name = tester.widget<TextField>(key('regmed-name-${levo.id}'));
+      final days = tester.widget<TextField>(key('regmed-days-${levo.id}'));
+      expect((name.controller!.text, name.readOnly), ('레보티록신정 50mcg', true));
+      expect((days.controller!.text, days.readOnly), ('28', true));
+      expect(tester.widget<TextField>(key('regmed-doc-hospital')).readOnly, isTrue);
+      expect(tag(tester, 'regmed-left-${levo.id}').text, '3일 남음');
+      expect(find.text('중요한 약이 떨어지는 날'), findsOneWidget);
+
+      // 별 · 날짜는 눌리지 않는다
+      expect(find.descendant(of: key('regmed-line-${levo.id}'), matching: find.byIcon(Icons.star_rounded)), findsOneWidget);
+      expect(tester.widget<InkWell>(key('regmed-star-${levo.id}')).onTap, isNull);
+      await tap(tester, key('regmed-star-${levo.id}'));
+      expect(find.descendant(of: key('regmed-line-${levo.id}'), matching: find.byIcon(Icons.star_rounded)), findsOneWidget);
+      expect(tester.widget<InkWell>(key('regmed-date-${levo.docId}')).onTap, isNull);
+      await tap(tester, key('regmed-date-${levo.docId}'));
+      expect(find.byType(DatePickerDialog), findsNothing);
+
+      // 완료한 약 보기는 열리지만 돌려보내기는 없다
+      final vit = item('비타민디정 1000IU');
+      await tap(tester, key('regmed-show-done'));
+      expect(find.text('한가람 · 완료한 약 1개'), findsOneWidget);
+      expect(find.text('비타민디정 1000IU'), findsOneWidget);
+      expect(key('regmed-restore-${vit.id}'), findsNothing);
+      expect(find.text('돌려보내기'), findsNothing);
+      await tap(tester, key('regmed-done-close'));
+
+      // 묻지 않고 닫힌다 (바깥을 눌러도, [닫기]를 눌러도)
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.text('저장하지 않고 닫을까요?'), findsNothing);
+      expect(find.text('한가람 정기약'), findsNothing);
+      await tap(tester, key('regmed-received-$a'));
+      await tap(tester, key('regmed-close'));
+      expect(find.text('한가람 정기약'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(store.toData().toString(), before, reason: '아무것도 바뀌지 않는다');
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -1,6 +1,5 @@
 // 정기약 (휴대폰): 인수인계의 [정기약] 블록 → 목록 → 별님 정기약 화면 · 처방전 올리기.
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:byeoljari_note/core/font_scale.dart';
 import 'package:byeoljari_note/core/models.dart';
@@ -15,6 +14,7 @@ import 'package:byeoljari_note/features/regmeds/m_regmed_detail.dart';
 import 'package:byeoljari_note/features/regmeds/m_regmed_screen.dart';
 import 'package:byeoljari_note/features/regmeds/m_regmed_tile.dart';
 import 'package:byeoljari_note/features/regmeds/regmed_store.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +46,7 @@ Future<Harness> pumpApp(
   int fontStep = 0,
   Future<void> Function(RegMedStore store, InMemoryRepository repo)? seed,
   RxRead Function()? read,
+  bool canEdit = true,
 }) async {
   SharedPreferences.setMockInitialValues({'font_step': fontStep});
   tester.view.physicalSize = size;
@@ -54,7 +55,8 @@ Future<Harness> pumpApp(
   final repo = InMemoryRepository(dataset: Dataset.demo, clock: () => today);
   final memory = RegMedApi.memory();
   final api = RegMedApi(
-    load: memory.load,
+    // 서버가 알려 주는 값: 간호 선생님 · 관리자가 아니면 canEdit 가 false.
+    load: () async => {...await memory.load(), 'canEdit': canEdit},
     save: memory.save,
     read: (mime, bytes) async => read == null ? await memory.read(mime, bytes) : read(),
   );
@@ -106,6 +108,58 @@ Future<void> mockData(RegMedStore store, InMemoryRepository repo) async {
   expect(await store.saveDetail(residentName: r[0].name, items: [star.copyWith(important: true)], docs: const []), isNull);
 }
 
+/// 정기약 화면에서 넘친 곳을 모은다. 다 본 뒤 `FlutterError.onError = old` 로 되돌리고 비어 있는지 본다.
+(Set<String>, FlutterExceptionHandler?) catchOverflows() {
+  final overflows = <String>{};
+  final old = FlutterError.onError;
+  FlutterError.onError = (d) {
+    final text = d.toString();
+    if (!text.contains('overflowed')) return old?.call(d);
+    final where = RegExp(r'lib/[\w/]+\.dart:\d+').firstMatch(text)?.group(0) ?? '?';
+    final how = RegExp(r'overflowed by [\d.]+ pixels on the \w+').firstMatch(text)?.group(0) ?? '';
+    // 정기약 화면만 본다. (인수인계의 기록 카드는 테스트 글꼴로 폭 360 · 더 크게에서 0.8px 넘친다: 정기약 블록과 상관없이 원래 그렇다.)
+    if (where.contains('features/regmeds/')) overflows.add('$where  $how');
+  };
+  addTearDown(() => FlutterError.onError = old);
+  return (overflows, old);
+}
+
+/// 생활관 선생님([care])의 담당 별님 · 다른 반 별님.
+(List<Resident>, List<Resident>) splitOf(InMemoryRepository repo) {
+  final classes = repo.myClasses(care);
+  final mine = [for (final r in repo.residents) if (classes.contains(r.classId)) r];
+  final others = [for (final r in repo.residents) if (!classes.contains(r.classId)) r];
+  expect(mine.length, greaterThanOrEqualTo(2));
+  expect(others, isNotEmpty);
+  return (mine, others);
+}
+
+(List<Resident>, List<Resident>) split(Harness h) => splitOf(h.repo);
+
+/// 보기만 하는 선생님 테스트 자료 (오늘 = 2026-12-16).
+///  - 담당 0번: 레보티록신(중요, 3일) · 비타민(5일) · 완료한 암로디핀, 병원 "한빛내과", 12/22 새봄의원 예약.
+///  - 담당 1번: 오메가3 (36일), 처방전 사진 있음, 병원 · 예약 없음.
+///  - 다른 반 0번: 5일.
+Future<void> careData(RegMedStore store, InMemoryRepository repo) async {
+  final (mine, others) = splitOf(repo);
+  final a = mine[0];
+  await rx(store, a, '2026-09-27', [(name: '암로디핀정 5mg', days: 90)]);
+  await rx(store, a, '2026-11-21', [(name: '레보티록신정 50mcg', days: 28), (name: '비타민디정 1000IU', days: 30)]);
+  final star = store.activeOf(a.id).firstWhere((x) => x.name.startsWith('레보'));
+  expect(
+      await store.saveDetail(
+          residentName: a.name, items: [star.copyWith(important: true)], docs: [store.latestDocOf(a.id)!.copyWith(hospital: '한빛내과')]),
+      isNull);
+  final old = store.activeOf(a.id).firstWhere((x) => x.name.startsWith('암로'));
+  expect(await store.markDone(old, by: nurse, residentName: a.name), isNull);
+  expect(await store.setPlan(a.id, date: '2026-12-22', hospital: '새봄의원', by: nurse, residentName: a.name), isNull);
+  final b = mine[1];
+  final out = await store.applyPrescription(
+      residentId: b.id, issuedOn: '2026-10-23', photoUrl: '/api/photo/p1', drugs: [(name: '오메가3', days: 90)], by: nurse, residentName: b.name);
+  expect(out.error, isNull);
+  await rx(store, others[0], '2026-11-21', [(name: '타이레놀', days: 30)]);
+}
+
 /// 토스트가 사라질 때까지 (타이머가 남지 않게).
 Future<void> waitToast(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 3));
@@ -135,7 +189,7 @@ Future<void> openDetail(WidgetTester tester, Resident r) async {
 String pillText(WidgetTester tester, String key) => tester.widget<RegLeftPill>(find.byKey(Key(key))).text;
 
 void main() {
-  testWidgets('블록: 간호 선생님에게만 복약 가이드 바로 아래에 보인다', (tester) async {
+  testWidgets('블록: 복약 가이드 바로 아래에 보인다 (간호 선생님: 모든 별님)', (tester) async {
     final h = await pumpApp(tester, seed: mockData);
     expect(find.byType(RegMedTile), findsOneWidget);
     expect(tester.getTopLeft(find.byType(RegMedTile)).dy, greaterThan(tester.getBottomLeft(find.byType(MedGuideTile)).dy));
@@ -147,13 +201,115 @@ void main() {
     expect(find.text('2주 안에 약이 떨어져요'), findsOneWidget);
   });
 
-  testWidgets('블록: 생활관 선생님 화면에는 없다 (지금 그대로)', (tester) async {
-    final h = await pumpApp(tester, user: care, seed: mockData);
+  testWidgets('블록: 생활관 선생님에게도 보인다. 보기만 할 때는 내 담당 별님만 센다', (tester) async {
+    final h = await pumpApp(tester, user: care, canEdit: false, seed: careData);
+    final (mine, others) = split(h);
     expect(find.byType(MedGuideTile), findsOneWidget);
-    expect(find.byType(RegMedTile), findsNothing);
-    expect(find.text('정기약'), findsNothing);
-    // 불러오지도 않는다.
-    expect(h.store.loaded, isFalse);
+    expect(find.byType(RegMedTile), findsOneWidget);
+    expect(h.store.loaded, isTrue);
+    expect(h.store.canEdit, isFalse);
+    // 내 담당 별님 한 명(3일)만. 다른 반 별님(5일)은 세지 않는다.
+    expect(h.store.urgentCount(h.repo.residents.map((r) => r.id)), 2);
+    expect(find.descendant(of: find.byKey(const Key('regmed-tile-count')), matching: find.text('1명')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('regmed-tile-preview'))).data, '${mine.first.name} 3일 남음');
+    expect(others, isNotEmpty);
+  });
+
+  testWidgets('보기만: 목록에 [처방전 올리기]가 없고 내 담당 별님만 나온다', (tester) async {
+    final h = await pumpApp(tester, user: care, canEdit: false, seed: careData);
+    final (mine, others) = split(h);
+    await openList(tester);
+    expect(find.byKey(const Key('regmed-upload')), findsNothing);
+    expect(find.text('처방전 올리기'), findsNothing);
+    expect(find.byKey(Key('regmed-row-${mine[0].id}')), findsOneWidget);
+    expect(find.byKey(Key('regmed-row-${mine[1].id}')), findsOneWidget);
+    expect(find.byKey(Key('regmed-row-${others[0].id}')), findsNothing);
+    expect(find.text('2주 안에 떨어져요 1명'), findsOneWidget);
+    expect(find.text('여유 있어요 1명'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(Key('regmed-row-${mine[0].id}')), matching: find.text('12/22 새봄의원 예약')), findsOneWidget);
+  });
+
+  testWidgets('보기만: 담당 별님의 정기약이 없으면 올리라는 말 없이 알린다', (tester) async {
+    await pumpApp(tester, user: care, canEdit: false);
+    await openList(tester);
+    expect(find.text('담당 별님의 정기약이 아직 없어요.'), findsOneWidget);
+    expect(find.byKey(const Key('regmed-upload')), findsNothing);
+  });
+
+  testWidgets('보기만: 정기약 화면은 보이기만 하고 고칠 수 없다', (tester) async {
+    final h = await pumpApp(tester, user: care, canEdit: false, seed: careData);
+    final (mine, _) = split(h);
+    final r = mine[0];
+    final before = h.store.toData().toString();
+    await openDetail(tester, r);
+    final levo = h.store.activeOf(r.id).firstWhere((x) => x.name.startsWith('레보'));
+    final vita = h.store.activeOf(r.id).firstWhere((x) => x.name.startsWith('비타민'));
+
+    // 약품명 · 일수 · 남은 날 · 처방전 날짜 · 병원은 그대로 보인다.
+    expect(tester.widget<TextField>(find.byKey(Key('regmed-name-${levo.id}'))).controller!.text, '레보티록신정 50mcg');
+    expect(tester.widget<TextField>(find.byKey(Key('regmed-days-${levo.id}'))).controller!.text, '28');
+    expect(pillText(tester, 'regmed-tag-${levo.id}'), '3일 남음');
+    expect(find.text('2026.11.21'), findsOneWidget);
+    expect(find.text('중요한 약이 떨어지는 날'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('regmed-hospital'))).controller!.text, '한빛내과');
+
+    // 단추가 없다.
+    expect(find.byKey(const Key('regmed-save')), findsNothing);
+    expect(find.byKey(const Key('regmed-add')), findsNothing);
+    expect(find.byKey(Key('regmed-done-${levo.id}')), findsNothing);
+    expect(find.byKey(Key('regmed-done-${vita.id}')), findsNothing);
+    expect(find.text('완료'), findsNothing);
+    expect(find.byKey(const Key('regmed-plan-date')), findsNothing);
+    expect(find.byKey(const Key('regmed-plan-hospital')), findsNothing);
+    expect(find.byKey(const Key('regmed-plan-clear')), findsNothing);
+
+    // 칸에 적을 수 없다.
+    for (final key in ['regmed-name-${levo.id}', 'regmed-days-${levo.id}', 'regmed-hospital']) {
+      final field = tester.widget<TextField>(find.byKey(Key(key)));
+      expect(field.readOnly, isTrue, reason: key);
+      await tapKey(tester, key);
+      expect(tester.testTextInput.isVisible, isFalse, reason: key);
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TextField>(), isNull, reason: key);
+    }
+    // 별 · 처방전 날짜는 눌러도 그대로.
+    await tapKey(tester, 'regmed-star-${levo.id}');
+    expect(find.text('중요한 약이 떨어지는 날'), findsOneWidget);
+    await tapKey(tester, 'regmed-star-${vita.id}');
+    await tapKey(tester, 'regmed-group-date-doc-${h.store.latestDocOf(r.id)!.id}');
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(h.store.items.firstWhere((x) => x.id == vita.id).important, isFalse);
+
+    // 다음 예약은 글로.
+    await tester.ensureVisible(find.byKey(const Key('regmed-plan-text')));
+    expect(tester.widget<Text>(find.byKey(const Key('regmed-plan-text'))).data, '12월 22일 (화)');
+    expect(tester.widget<Text>(find.byKey(const Key('regmed-plan-text-hospital'))).data, '새봄의원');
+
+    // 완료한 약은 볼 수 있지만 돌려보낼 수 없다.
+    await tapKey(tester, 'regmed-done-list');
+    expect(find.text('완료한 약 1개'), findsOneWidget);
+    expect(find.text('암로디핀정 5mg'), findsOneWidget);
+    expect(find.text('돌려보내기'), findsNothing);
+    await tapKey(tester, 'regmed-done-close');
+
+    // 나갈 때 묻지 않는다. 아무것도 바뀌지 않았다.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(RegMedDetailScreen), findsNothing);
+    expect(h.store.toData().toString(), before);
+  });
+
+  testWidgets('보기만: 예약이 없으면 "예약이 없어요", 처방전 사진은 볼 수 있다', (tester) async {
+    final h = await pumpApp(tester, user: care, canEdit: false, seed: careData);
+    final (mine, _) = split(h);
+    await openDetail(tester, mine[1]);
+    expect(find.byKey(const Key('regmed-plan-none')), findsOneWidget);
+    expect(find.text('예약이 없어요'), findsOneWidget);
+    expect(find.byKey(const Key('regmed-plan-text')), findsNothing);
+    // 병원 이름이 없으면 빈 칸을 보여 주지 않는다.
+    expect(find.byKey(const Key('regmed-hospital')), findsNothing);
+    expect(find.byKey(const Key('regmed-view-photo')), findsOneWidget);
+    expect(find.byKey(const Key('regmed-save')), findsNothing);
   });
 
   testWidgets('블록: 2주 안에 떨어지는 약이 없으면 숫자가 없다', (tester) async {
@@ -483,17 +639,7 @@ void main() {
   for (final width in [360.0, 390.0]) {
     for (final step in [0, 1, 2]) {
       testWidgets('넘침 없음: 폭 ${width.toInt()} · ${fontStepNames[step]}', (tester) async {
-        final overflows = <String>{};
-        final old = FlutterError.onError;
-        FlutterError.onError = (d) {
-          final text = d.toString();
-          if (!text.contains('overflowed')) return old?.call(d);
-          final where = RegExp(r'lib/[\w/]+\.dart:\d+').firstMatch(text)?.group(0) ?? '?';
-          final how = RegExp(r'overflowed by [\d.]+ pixels on the \w+').firstMatch(text)?.group(0) ?? '';
-          // 정기약 화면만 본다. (인수인계의 기록 카드는 테스트 글꼴로 폭 360 · 더 크게에서 0.8px 넘친다: 정기약 블록과 상관없이 원래 그렇다.)
-          if (where.contains('features/regmeds/')) overflows.add('$where  $how');
-        };
-        addTearDown(() => FlutterError.onError = old);
+        final (overflows, old) = catchOverflows();
 
         final h = await pumpApp(tester,
             size: Size(width, 780),
@@ -536,6 +682,49 @@ void main() {
         expect(find.byKey(const Key('regmed-confirm-line')), findsOneWidget);
         await tapKey(tester, 'regmed-confirm-ok');
         // 인수인계의 블록
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(RegMedTile), findsOneWidget);
+
+        FlutterError.onError = old;
+        expect(overflows, isEmpty, reason: overflows.join('\n'));
+      });
+
+      testWidgets('넘침 없음 (보기만): 폭 ${width.toInt()} · ${fontStepNames[step]}', (tester) async {
+        final (overflows, old) = catchOverflows();
+        const long = '아주아주긴이름의약품정 1000mg 서방형 필름코팅정';
+        final h = await pumpApp(tester,
+            user: care,
+            canEdit: false,
+            size: Size(width, 780),
+            fontStep: step,
+            seed: (store, repo) async {
+              await careData(store, repo);
+              final (mine, _) = splitOf(repo);
+              // 긴 약 이름 · 큰 숫자 · 지난 날 · 이름과 일수가 없는 약 · 긴 병원 이름 · 완료한 긴 이름.
+              final a = mine[0], b = mine[1];
+              await rx(store, b, '2024-01-01', [(name: long, days: 3660), (name: '', days: 0)]);
+              await store.saveDetail(
+                  residentName: b.name, items: const [], docs: [store.latestDocOf(b.id)!.copyWith(hospital: '아주아주긴이름의병원의원내과 본원 별관')]);
+              await store.setPlan(b.id, date: '2027-11-22', hospital: '아주아주긴이름의병원의원내과 본원 별관 3층', by: nurse, residentName: b.name);
+              final done = store.activeOf(a.id).firstWhere((x) => x.name.startsWith('비타민'));
+              await store.markDone(done.copyWith(name: long), by: nurse, residentName: a.name);
+            });
+        final (mine, _) = split(h);
+        await openList(tester);
+        for (final r in mine.take(2)) {
+          await tapKey(tester, 'regmed-row-${r.id}');
+          expect(find.byKey(const Key('regmed-save')), findsNothing);
+          if (find.byKey(const Key('regmed-done-list')).evaluate().isNotEmpty) {
+            await tapKey(tester, 'regmed-done-list');
+            await tapKey(tester, 'regmed-done-close');
+          }
+          await tester.drag(find.byType(ListView).last, const Offset(0, -900), warnIfMissed: false);
+          await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(RegMedDetailScreen), findsNothing);
+        }
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(RegMedTile), findsOneWidget);

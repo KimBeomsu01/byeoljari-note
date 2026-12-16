@@ -18,7 +18,15 @@ import 'pc_regmed_detail.dart';
 import 'pc_regmed_dialogs.dart';
 import 'regmed_store.dart';
 
-/// 왼쪽 메뉴의 정기약 아이콘 위에 얹는 빨간 숫자: 2주 안에 약이 떨어지는 별님 수.
+/// 정기약 화면에 보이는 별님. 고칠 수 있는 사람(간호 선생님 · 관리자)은 모든 별님,
+/// 보기만 하는 다른 선생님은 내 담당 별님만.
+List<Resident> pcRegMedResidents(InMemoryRepository repo, RegMedStore store, String me) {
+  if (store.canEdit) return repo.residents;
+  final mine = repo.myClasses(me);
+  return [for (final r in repo.residents) if (mine.contains(r.classId)) r];
+}
+
+/// 왼쪽 메뉴의 정기약 아이콘 위에 얹는 빨간 숫자: 2주 안에 약이 떨어지는 별님 수 (보이는 별님만 센다).
 class PcRegMedRailBadge extends ConsumerStatefulWidget {
   const PcRegMedRailBadge({super.key, required this.child});
   final Widget child;
@@ -42,7 +50,8 @@ class _PcRegMedRailBadgeState extends ConsumerState<PcRegMedRailBadge> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
-    final count = ref.watch(regMedStoreProvider).urgentCount(repo.residents.map((r) => r.id));
+    final store = ref.watch(regMedStoreProvider);
+    final count = store.urgentCount(pcRegMedResidents(repo, store, ref.watch(currentUserProvider)).map((r) => r.id));
     return Stack(clipBehavior: Clip.none, children: [
       widget.child,
       if (count > 0)
@@ -224,7 +233,8 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
     final store = ref.watch(regMedStoreProvider);
-    final byId = {for (final r in repo.residents) r.id: r};
+    final canEdit = store.canEdit;
+    final byId = {for (final r in pcRegMedResidents(repo, store, ref.watch(currentUserProvider))) r.id: r};
     final q = _q.text.replaceAll(' ', '');
     final rows = [
       for (final row in store.rows(byId.keys))
@@ -255,6 +265,7 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
               repo: repo,
               today: store.today,
               nameWidth: nameWidth,
+              canEdit: canEdit,
             );
         return ListView(key: const Key('regmed-list'), padding: const EdgeInsets.only(bottom: 24), children: [
           _GroupTitle(key: const Key('regmed-group-urgent'), text: '2주 안에 떨어져요 ${urgent.length}명', dot: Ds.red500),
@@ -312,13 +323,16 @@ class _PcRegMedPageState extends ConsumerState<PcRegMedPage> {
               ),
             ]),
           ),
-          const SizedBox(width: 8),
-          McBlueButton(
-            key: const Key('regmed-upload'),
-            label: '처방전 올리기',
-            icon: Icons.photo_camera_outlined,
-            onTap: _uploading ? null : _upload,
-          ),
+          // 보기만 하는 선생님에게는 올리기 버튼이 없다
+          if (canEdit) ...[
+            const SizedBox(width: 8),
+            McBlueButton(
+              key: const Key('regmed-upload'),
+              label: '처방전 올리기',
+              icon: Icons.photo_camera_outlined,
+              onTap: _uploading ? null : _upload,
+            ),
+          ],
         ]),
         const SizedBox(height: 18),
         Expanded(child: body),
@@ -347,12 +361,23 @@ class _GroupTitle extends StatelessWidget {
 
 /// 목록의 한 줄 (별님 한 명): 얼굴 · 이름 · 남은 날 표시들 ─ 마지막 날짜 · 예약 · 받아 온 날.
 class _RowCard extends StatelessWidget {
-  const _RowCard({super.key, required this.row, required this.resident, required this.repo, required this.today, required this.nameWidth});
+  const _RowCard({
+    super.key,
+    required this.row,
+    required this.resident,
+    required this.repo,
+    required this.today,
+    required this.nameWidth,
+    required this.canEdit,
+  });
   final RegRow row;
   final Resident resident;
   final InMemoryRepository repo;
   final DateTime today;
   final double nameWidth;
+
+  /// false 면 보기만 한다: 예약 날짜 버튼이 없고, 있는 예약은 눌리지 않는다.
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +405,7 @@ class _RowCard extends StatelessWidget {
         bg: bg,
         fg: fg,
         maxWidth: 240,
-        onTap: () => showRegReserveDialog(context, resident: r),
+        onTap: canEdit ? () => showRegReserveDialog(context, resident: r) : null,
       );
     }
 
@@ -419,8 +444,10 @@ class _RowCard extends StatelessWidget {
             ]),
           ),
         ),
-        const SizedBox(width: 12),
-        planButton(),
+        if (canEdit || plan != null) ...[
+          const SizedBox(width: 12),
+          planButton(),
+        ],
         const SizedBox(width: 12),
         PcRegPill(
           key: ValueKey('regmed-received-${r.id}'),

@@ -1,4 +1,5 @@
-// 정기약 화면 (간호 선생님): 인수인계 블록 → 목록 → 처방전 올리기 (찍기 · 확인 · 읽기 · 별님 고르기) → 상세(고치기).
+// 정기약 화면: 인수인계 블록 → 목록 → 처방전 올리기 (찍기 · 확인 · 읽기 · 별님 고르기) → 상세(고치기).
+// 간호 선생님 · 관리자는 모든 별님을 보고 고친다. 다른 선생님은 내 담당 별님만, 보기만 한다 (서버가 canEdit 으로 알려 준다).
 // 자료와 규칙은 regmeds.js (Flutter lib/features/regmeds 와 같다). 여기는 화면만.
 import { app, rerender, residentCircle, photoUrl } from './core.js';
 import { esc, icon, sheet, dialog, customDialog, page, toast, haptic, pushLayer } from './ui.js';
@@ -21,12 +22,8 @@ const rxIcon = (name, size) => `<svg class="ico" width="${size}" height="${size}
 
 // ── 누가 · 자료
 
-/// 정기약은 간호 선생님에게만 보인다.
-function isNurse() {
-  const repo = app.store?.repo;
-  if (!repo) return false;
-  return repo.state.roster.staff.find((s) => s.id === repo.me)?.role === 'nurse';
-}
+/// 정기약은 로그인한 선생님 누구에게나 보인다 (고칠 수 있는지는 canEdit()).
+const signedIn = () => !!app.store?.repo;
 
 // 로그인한 사람마다 한 번 불러온다 (인수인계 화면을 기다리게 하지 않는다: 오면 다시 그린다).
 let store = null, storeFor = null;
@@ -38,13 +35,24 @@ function regStore() {
   }
   return store;
 }
-const residentIds = () => app.repo.residents.map((r) => r.id);
+/// 고칠 수 있다 (간호 선생님 · 관리자). 서버에서 받아 오기 전에는 모르므로 못 고치는 것으로 친다
+/// (보기만 하는 선생님에게 고치는 단추가 잠깐이라도 보이지 않게).
+const canEdit = () => !!store && storeFor === app.me && store.loaded && store.canEdit === true;
+/// 이 사람에게 보이는 별님: 고칠 수 있으면 모두, 보기만 하면 내 담당 반의 별님만.
+function visibleResidents() {
+  const repo = app.repo;
+  if (canEdit()) return repo.residents;
+  const mine = repo.myClasses(repo.me);
+  return repo.residents.filter((r) => mine.has(r.classId));
+}
+const residentIds = () => visibleResidents().map((r) => r.id);
 const className = (r) => app.repo.classOf(r.classId).name;
 const tag = (left, { short = false, cls = '' } = {}) => `<span class="rx-tag ${toneOf(left)} ${cls}">${esc(short ? leftShort(left) : leftWords(left))}</span>`;
 
-// ── 인수인계 블록 (복약 가이드 바로 아래). 간호 선생님이 아니면 null (서버도 부르지 않는다).
+// ── 인수인계 블록 (복약 가이드 바로 아래). 로그인 전이면 null (서버도 부르지 않는다).
+// 보기만 하는 선생님은 내 담당 별님만 센다.
 export function regmedTile() {
-  if (!isNurse()) return null;
+  if (!signedIn()) return null;
   const st = regStore();
   let pill = '', preview, meta = '';
   if (!st.loaded) {
@@ -77,7 +85,7 @@ Object.assign(app.acts, { regmeds: () => openRegmeds() });
 let restFolded = false;
 
 export function openRegmeds() {
-  if (!isNurse()) return;
+  if (!signedIn()) return;
   const st = regStore();
   // 열 때마다 새로 받는다 (PC · 다른 휴대폰에서 고친 것)
   if (!st.loading) st.load();
@@ -100,12 +108,13 @@ export function openRegmeds() {
           return `<button class="rx-row fz1" data-rx="open" data-rid="${esc(r.residentId)}"><span class="who"><span class="n">${esc(res?.name ?? '')}</span>${plan}</span>
             <span class="d num">${esc(monthDay(r.refDue))}</span>${tag(r.refLeft, { short: true, cls: 'w num' })}</button>`;
         };
-        body = (!rows.length ? '<div class="card" style="margin-top:16px;font-size:var(--f14);line-height:1.6;color:var(--g500);white-space:pre-line">아직 정기약이 없어요.\n위의 [처방전 올리기]로 처방전을 찍어 올려 주세요.</div>' : '')
+        body = (!rows.length ? `<div class="card" style="margin-top:16px;font-size:var(--f14);line-height:1.6;color:var(--g500);white-space:pre-line">${canEdit() ? '아직 정기약이 없어요.\n위의 [처방전 올리기]로 처방전을 찍어 올려 주세요.' : '내 담당 별님의 정기약이 아직 없어요.'}</div>` : '')
           + (urgent.length ? `<div class="rx-h urgent"><i></i><span>2주 안에 떨어져요 ${urgent.length}명</span></div><div class="rx-list">${urgent.map(row).join('')}</div>` : '')
           + (rest.length ? `<button class="rx-h" data-rx="fold" aria-expanded="${!restFolded}" aria-label="여유 있어요 ${rest.length}명 ${restFolded ? '펴기' : '접기'}"><i></i><span>여유 있어요 ${rest.length}명</span><span class="chev">${icon('chevron_right_rounded', 22)}</span></button>
             ${restFolded ? '' : `<div class="rx-list">${rest.map(row).join('')}</div>`}` : '');
       }
-      pg.content.innerHTML = `<button class="btn tonal h52 full press" data-rx="upload">${icon('photo_camera_outlined', 18)}<span>처방전 올리기</span></button>${body}`;
+      // [처방전 올리기]는 고칠 수 있는 사람에게만 (서버에서 받아 온 뒤에 안다)
+      pg.content.innerHTML = `${canEdit() ? `<button class="btn tonal h52 full press" data-rx="upload">${icon('photo_camera_outlined', 18)}<span>처방전 올리기</span></button>` : ''}${body}`;
     },
   });
   p.el.addEventListener('click', (e) => {
@@ -213,6 +222,7 @@ async function readPrescription(blob) {
 }
 
 async function startUpload() {
+  if (!canEdit()) return;
   const src = await pickSource();
   if (src) capture(src);
 }
@@ -395,10 +405,18 @@ function openRxPhoto(url, title) {
 }
 
 // ── 상세 (고치기): 약 줄을 그 자리에서 고치고 [저장]. 완료 · 돌려보내기는 바로 저장된다.
+// 보기만 하는 선생님(ro)에게는 같은 자리에 글자로만 보여 준다: 고치는 칸 · 단추가 없다.
 function openDetail(rid, { addEmpty = false } = {}) {
   const st = regStore();
   const r = app.repo.resident(rid);
   if (!r) return;
+  const ro = !canEdit();
+  // 보기만 하는 선생님은 내 담당 별님만
+  if (ro && !visibleResidents().some((x) => x.id === rid)) return;
+  if (ro) addEmpty = false;
+  // 보기만 할 때 고치는 칸 대신 쓰는 글자 (같은 자리, 긴 이름은 줄을 바꾼다)
+  const RO_TEXT = 'flex:1 1 0;min-width:0;font-size:var(--f14);line-height:1.5;color:var(--g900);overflow-wrap:anywhere';
+  const RO_NAME = 'height:auto;min-height:44px;padding:10px 12px;display:flex;align-items:center;line-height:1.4;overflow-wrap:anywhere';
   const who = { residentName: r.name };
   /// 고치는 중인 값 (저장 전): items [{id, name, days, important, receivedOn, docId, isNew}], docs [{id, issuedOn, hospital, photoUrl}], plan {date, hospital}
   let d = null;
@@ -425,7 +443,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
 
   /// 저장하지 않은 고침이 있는지 (서버 자료와 견준다)
   const dirty = () => {
-    if (!d) return false;
+    if (!d || ro) return false;
     for (const x of d.items) {
       if (x.isNew) { if (!blank(x)) return true; continue; }
       const s = st.item(x.id);
@@ -465,8 +483,9 @@ function openDetail(rid, { addEmpty = false } = {}) {
     const imp = items.filter((x) => x.important).map(due).sort();
     return imp.length ? { k: '중요한 약이 떨어지는 날', v: monthDayWeek(imp[0]) } : { k: '가장 늦게 떨어지는 날', v: monthDayWeek(items.map(due).sort().at(-1)) };
   };
-  const dateButton = (value, attrs, { label, big = false } = {}) =>
-    `<label class="rx-date ${big ? 'big' : ''}">${big ? rxIcon('calendar_today', 15) : ''}<span class="num">${esc(label)}</span><input type="date" value="${esc(value)}" ${attrs}></label>`;
+  const dateButton = (value, attrs, { label, big = false } = {}) => ro
+    ? `<span class="rx-date ${big ? 'big' : ''}" style="cursor:default;${big ? '' : 'border-color:transparent;padding-left:0;padding-right:0'}">${big ? rxIcon('calendar_today', 15) : ''}<span class="num">${esc(label)}</span></span>`
+    : `<label class="rx-date ${big ? 'big' : ''}">${big ? rxIcon('calendar_today', 15) : ''}<span class="num">${esc(label)}</span><input type="date" value="${esc(value)}" ${attrs}></label>`;
 
   let p = null;
   const draw = () => {
@@ -475,28 +494,37 @@ function openDetail(rid, { addEmpty = false } = {}) {
     const doneCount = st.doneOf(rid).length;
     const sum = summary();
     const doc = latestDoc();
+    const hosp = (doc?.hospital ?? '').trim();
     p.el.querySelector('.rx-docbtn').hidden = !doc?.photoUrl;
     content.innerHTML = `
       <section class="card rx-card">
-        ${doc ? `<label class="rx-hosp"><span class="k">병원</span><input class="input" data-f="hosp" value="${esc(doc.hospital)}" placeholder="예약할 때 쓴 이름" aria-label="병원 (예약할 때 쓴 이름)" maxlength="40" autocomplete="off" enterkeyhint="done"></label>` : ''}
-        ${gs.map((g, gi) => `<div class="rx-gh ${gi || doc ? 'next' : ''}">${dateButton(g.date, `data-g="${esc(g.kind)}" data-gid="${esc(g.id)}" aria-label="${esc(g.label)} 날짜"`, { label: dotDate(g.date) })}<span class="lb">${esc(g.label)}</span></div>
-          ${g.items.map((x) => `<div class="rx-line fz1" data-id="${esc(x.id)}">
+        ${ro ? (hosp ? `<div class="rx-hosp"><span class="k">병원</span><span style="${RO_TEXT}">${esc(hosp)}</span></div>` : '') : doc ? `<label class="rx-hosp"><span class="k">병원</span><input class="input" data-f="hosp" value="${esc(doc.hospital)}" placeholder="예약할 때 쓴 이름" aria-label="병원 (예약할 때 쓴 이름)" maxlength="40" autocomplete="off" enterkeyhint="done"></label>` : ''}
+        ${gs.map((g, gi) => `<div class="rx-gh ${gi || (ro ? hosp : doc) ? 'next' : ''}">${dateButton(g.date, `data-g="${esc(g.kind)}" data-gid="${esc(g.id)}" aria-label="${esc(g.label)} 날짜"`, { label: dotDate(g.date) })}<span class="lb">${esc(g.label)}</span></div>
+          ${g.items.map((x) => ro ? `<div class="rx-line fz1" data-id="${esc(x.id)}">
+            <span class="rx-star ${x.important ? 'on' : ''}" ${x.important ? 'role="img" aria-label="중요한 약"' : 'aria-hidden="true"'}>${rxIcon(x.important ? 'star' : 'star_border', 19)}</span>
+            <div class="mid"><div class="rx-name" style="${RO_NAME}">${esc(x.name.trim() || '약')}</div>
+              <div class="sub"><span class="rx-days" style="cursor:default"><span class="num">${x.days}</span><span>일</span></span>${x.days > 0 ? lineTag(x) : ''}</div></div></div>` : `<div class="rx-line fz1" data-id="${esc(x.id)}">
             <button class="rx-star ${x.important ? 'on' : ''}" data-rx="star" aria-label="중요한 약" aria-pressed="${x.important}">${rxIcon(x.important ? 'star' : 'star_border', 19)}</button>
             <div class="mid"><input class="rx-name" type="text" value="${esc(x.name)}" placeholder="약품명 (안 써도 돼요)" aria-label="약품명" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">
               <div class="sub"><label class="rx-days"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="${x.days > 0 ? x.days : ''}" placeholder="0" aria-label="투약일수" autocomplete="off" enterkeyhint="done"><span>일</span></label>${lineTag(x)}</div></div>
             <button class="rx-done" data-rx="done">완료</button></div>`).join('')}`).join('')}
         ${!gs.length ? '<div class="rx-none">지금 드시는 정기약이 없어요.</div>' : ''}
-        <button class="rx-add" data-rx="add">+ 약 추가하기</button>
+        ${ro ? '' : '<button class="rx-add" data-rx="add">+ 약 추가하기</button>'}
         ${doneCount ? `<button class="rx-donelink" data-rx="donelist">완료한 약 ${doneCount}개 보기</button>` : ''}
         <div class="rx-sum" ${sum ? '' : 'hidden'}><span class="k">${esc(sum?.k ?? '')}</span><span class="v num">${esc(sum?.v ?? '')}</span></div>
       </section>
-      <section class="card rx-plan">
+      ${ro ? `<section class="card rx-plan">
+        <div class="h">다음 예약</div>
+        ${isYmd(d.plan.date) ? `<div class="when"><span class="k">예약 날짜</span>${dateButton(d.plan.date, '', { label: monthDayWeek(d.plan.date), big: true })}</div>
+        ${d.plan.hospital.trim() ? `<div class="when" style="flex-wrap:nowrap;align-items:flex-start"><span class="k" style="flex:none">병원</span><span style="${RO_TEXT};flex:0 1 auto;text-align:right">${esc(d.plan.hospital.trim())}</span></div>` : ''}`
+          : '<div style="font-size:var(--f14);line-height:1.5;color:var(--g500)">예약이 없어요.</div>'}
+      </section>` : `<section class="card rx-plan">
         <div class="h">다음 예약</div>
         <div class="when"><span class="k">예약 날짜</span>${d.plan.date ? '<button class="clr" data-rx="planclear">예약 지우기</button>' : ''}
           ${dateButton(d.plan.date, 'data-f="plandate" aria-label="예약 날짜"', { label: isYmd(d.plan.date) ? monthDayWeek(d.plan.date) : '날짜 고르기', big: true })}</div>
         <input class="input" data-f="planhosp" value="${esc(d.plan.hospital)}" placeholder="병원 이름 (안 써도 돼요)" aria-label="병원 이름" maxlength="40" autocomplete="off" enterkeyhint="done">
       </section>
-      <button class="btn violet h52 full press rx-save" data-rx="save" ${saving ? 'disabled' : ''}>${saving ? '저장 중…' : '저장'}</button>`;
+      <button class="btn violet h52 full press rx-save" data-rx="save" ${saving ? 'disabled' : ''}>${saving ? '저장 중…' : '저장'}</button>`}`;
   };
   const updateSummary = () => {
     const box = p.content.querySelector('.rx-sum'), sum = summary();
@@ -522,7 +550,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
   };
 
   const save = async () => {
-    if (saving) return;
+    if (saving || ro) return;
     if (!d.plan.date && d.plan.hospital.trim()) { toast('예약 날짜를 골라 주세요', { error: true }); return; }
     saving = true;
     draw();
@@ -542,6 +570,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
   };
 
   const markDone = async (x) => {
+    if (ro) return;
     d.items = d.items.filter((y) => y !== x);
     draw();
     // 아직 저장하지 않은 새 줄은 그냥 뺀다
@@ -558,7 +587,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
     syncGuard();
   };
 
-  /// 완료한 약 N개 보기 → [돌려보내기]
+  /// 완료한 약 N개 보기 → [돌려보내기] (보기만 할 때는 목록만)
   const showDone = () => {
     const html = () => {
       const list = st.doneOf(rid);
@@ -567,7 +596,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
         <div class="rx-donelist fz1">${list.map((x) => {
           const doc = x.docId ? st.docs.find((y) => y.id === x.docId) : null;
           return `<div class="it"><div class="grow"><div class="n ell">${esc(x.name || '약')}</div><div class="s ell">${doc ? `${esc(monthDay(doc.issuedOn))} 처방전` : '직접 추가'} · ${cleanDays(x.days)}일치</div></div>
-            <button class="ret press" data-restore="${esc(x.id)}">돌려보내기</button></div>`;
+            ${ro ? '' : `<button class="ret press" data-restore="${esc(x.id)}">돌려보내기</button>`}</div>`;
         }).join('')}</div>
         <button class="btn gray h52 full press" style="margin-top:14px" data-x>닫기</button></div>`;
     };
@@ -575,7 +604,7 @@ function openDetail(rid, { addEmpty = false } = {}) {
       bind: (s) => s.el.addEventListener('click', async (e) => {
         if (e.target.closest('[data-x]')) return s.close();
         const b = e.target.closest('[data-restore]');
-        if (!b || b.disabled) return;
+        if (!b || b.disabled || ro) return;
         b.disabled = true;
         const id = b.dataset.restore;
         const error = await st.restore(id, who);
@@ -595,7 +624,8 @@ function openDetail(rid, { addEmpty = false } = {}) {
   const newLine = addEmpty ? addLine() : null;
   p = page(r.name, {
     // 자료가 바뀌어도 다시 그리지 않는다 (적고 있는 칸이 지워지지 않게). 이 화면이 고칠 때만 draw() 한다.
-    render: () => {},
+    // 보기만 할 때는 적는 칸이 없으니 새 자료로 다시 그린다.
+    render: () => { if (ro && p && !closed) { build(); draw(); } },
     onClose: () => { closed = true; },
   });
   const bar = p.el.querySelector('.pbar .in');
@@ -625,6 +655,8 @@ function openDetail(rid, { addEmpty = false } = {}) {
     const act = b.dataset.rx;
     const line = b.closest('.rx-line');
     const x = line ? d.items.find((y) => y.id === line.dataset.id) : null;
+    // 보기만 할 때: 완료한 약 보기 · 처방전 보기만
+    if (ro && act !== 'donelist' && act !== 'doc') return;
     if (act === 'star' && x) {
       x.important = !x.important;
       b.classList.toggle('on', x.important);

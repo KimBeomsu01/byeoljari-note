@@ -12,7 +12,8 @@ part of 'server.dart';
 // 약과 처방전은 지우지 않는다. "완료"는 doneAt 을 적는 것이고, 목록에서만 안 보인다.
 //
 // 주소:
-//   GET  /api/regmeds        → {version, data, ai}
+//   GET  /api/regmeds        → {version, data, ai, canEdit}   (보기는 로그인한 누구나)
+// 아래 둘은 간호 선생님 · 관리자만 (canEdit):
 //   PUT  /api/regmeds        ← {version, data, note?}  → {version}
 //   POST /api/regmeds/read   ← 처방전 사진 (image/jpeg · png · webp)  → {photoUrl, ai, name, birth6, issued, drugs}
 
@@ -63,9 +64,10 @@ Future<void> createRegMedTable(Connection db) async {
   await db.execute('INSERT INTO byeoljari_new2.regmed (id) VALUES (1) ON CONFLICT DO NOTHING');
 }
 
-/// 정기약을 보고 고칠 수 있는 사람: 관리자 페이지 권한이 있는 회원 · 간호 선생님 · 관리자 직종.
-Future<bool> canUseRegMeds(Connection db, String me, bool admin) async {
-  if (admin) return true;
+/// 정기약을 고칠 수 있는 사람: 간호 선생님 · 관리자(사무 직종). 다른 선생님은 보기만 한다.
+/// [practice]: 테스트 계정 (연습용이라 누구나 고친다).
+Future<bool> canEditRegMeds(Connection db, String me, bool practice) async {
+  if (practice || me == 'admin') return true;
   final row = (await db.execute('SELECT state FROM byeoljari_new2.snapshot WHERE id=1')).single;
   final state = row[0];
   if (state is! Map) return false;
@@ -77,16 +79,17 @@ Future<bool> canUseRegMeds(Connection db, String me, bool admin) async {
   return false;
 }
 
-Future<void> handleRegMeds(HttpRequest req, Connection db, {required String me, required bool admin}) async {
+Future<void> handleRegMeds(HttpRequest req, Connection db, {required String me, required bool practice}) async {
   final res = req.response;
   final path = req.uri.path;
-  if (!await canUseRegMeds(db, me, admin)) {
-    json(res, 403, {'error': '정기약은 간호 선생님과 관리자만 볼 수 있어요.'});
-    return;
-  }
+  final canEdit = await canEditRegMeds(db, me, practice);
   if (path == '/api/regmeds' && req.method == 'GET') {
     final row = (await db.execute('SELECT version,data FROM byeoljari_new2.regmed WHERE id=1')).single;
-    json(res, 200, {'version': row[0], 'data': row[1], 'ai': anthropicKey.isNotEmpty});
+    json(res, 200, {'version': row[0], 'data': row[1], 'ai': anthropicKey.isNotEmpty, 'canEdit': canEdit});
+    return;
+  }
+  if (!canEdit) {
+    json(res, 403, {'error': '정기약은 간호 선생님과 관리자만 고칠 수 있어요.'});
     return;
   }
   if (path == '/api/regmeds' && req.method == 'PUT') {

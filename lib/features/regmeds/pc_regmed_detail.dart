@@ -1,5 +1,6 @@
 // 정기약 (PC 관리자 페이지) 상세 창 "고치기": 별님 한 명의 약 줄을 그 자리에서 고친다.
 // 고친 것은 [저장]을 누를 때 한 번에 저장하고, [완료]만 누르는 즉시 저장한다.
+// 보기만 하는 선생님(RegMedStore.canEdit 가 false)에게는 같은 창을 고칠 수 없게 보여 준다.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,7 +55,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
   @override
   void initState() {
     super.initState();
-    if (widget.startWithNewLine) _addLine(notify: false);
+    if (widget.startWithNewLine && ref.read(regMedStoreProvider).canEdit) _addLine(notify: false);
   }
 
   @override
@@ -162,6 +163,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
     final store = ref.watch(regMedStoreProvider);
     final r = widget.resident;
     final today = store.today;
+    final canEdit = store.canEdit;
 
     // 줄은 넣은 순서 그대로 둔다 (일수를 적는 동안 줄이 자리를 옮기지 않게)
     final stored = [for (final x in store.items) if (x.residentId == _rid && !x.done) x];
@@ -178,27 +180,25 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
 
     final groups = <Widget>[];
     void group(String date, String label, Key key, void Function(String next) onDate, List<RegItem> of) {
+      final chip = Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Ds.gray200)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: canEdit ? () => _pickDate(date, onDate) : null,
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            child: Text(dotDate(parseYmd(date)), style: mcText(13, weight: FontWeight.w700, height: 1.2, mono: true)),
+          ),
+        ),
+      );
       groups.add(Padding(
         padding: const EdgeInsets.only(top: 10, bottom: 8),
         child: Row(children: [
-          Tooltip(
-            message: '날짜 바꾸기',
-            child: Material(
-              color: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Ds.gray200)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: key,
-                onTap: () => _pickDate(date, onDate),
-                child: Container(
-                  height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  alignment: Alignment.center,
-                  child: Text(dotDate(parseYmd(date)), style: mcText(13, weight: FontWeight.w700, height: 1.2, mono: true)),
-                ),
-              ),
-            ),
-          ),
+          canEdit ? Tooltip(message: '날짜 바꾸기', child: chip) : chip,
           const SizedBox(width: 8),
           Text(label, style: mcText(13, weight: FontWeight.w700, color: Ds.gray800)),
           const SizedBox(width: 8),
@@ -206,7 +206,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         ]),
       ));
       for (final x in of) {
-        groups.add(_line(x, today));
+        groups.add(_line(x, today, canEdit));
       }
     }
 
@@ -238,7 +238,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
     final important = [for (final x in counted) if (x.important) x];
     final refDue = counted.isEmpty ? null : (important.isEmpty ? counted.last.dueOn : important.first.dueOn);
 
-    final dirty = _dirty;
+    // 보기만 할 때는 고친 것이 있을 수 없다 (닫을 때 묻지 않는다)
+    final dirty = canEdit && _dirty;
     return PopScope(
       canPop: !dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -278,6 +279,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     key: const Key('regmed-doc-hospital'),
                     controller: _hospital,
                     maxLength: 40,
+                    readOnly: !canEdit,
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(hintText: '병원 이름', counterText: '', isDense: true),
                   ),
@@ -291,32 +293,33 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                   SizedBox(width: _daysW, child: Text('투약일수', textAlign: TextAlign.center, style: mcText(12, color: Ds.gray500))),
                   const SizedBox(width: 8),
                   SizedBox(width: _leftW, child: Text('남은 날', textAlign: TextAlign.center, style: mcText(12, color: Ds.gray500))),
-                  const SizedBox(width: 8 + _doneW),
+                  if (canEdit) const SizedBox(width: 8 + _doneW),
                 ]),
                 if (lines.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text('남은 약이 없어요. [약 추가하기]로 적을 수 있어요.', style: mcText(13, color: Ds.gray500)),
+                    child: Text(canEdit ? '남은 약이 없어요. [약 추가하기]로 적을 수 있어요.' : '남은 약이 없어요.', style: mcText(13, color: Ds.gray500)),
                   ),
                 ...groups,
                 const SizedBox(height: 8),
                 Row(children: [
-                  Material(
-                    color: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Ds.gray400, style: BorderStyle.solid)),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const Key('regmed-add'),
-                      onTap: _addLine,
-                      child: Container(
-                        height: 40,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        alignment: Alignment.center,
-                        child: Text('+ 약 추가하기', style: mcText(14, weight: FontWeight.w600, color: Ds.gray700, height: 1.2)),
+                  if (canEdit)
+                    Material(
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Ds.gray400, style: BorderStyle.solid)),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('regmed-add'),
+                        onTap: _addLine,
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          alignment: Alignment.center,
+                          child: Text('+ 약 추가하기', style: mcText(14, weight: FontWeight.w600, color: Ds.gray700, height: 1.2)),
+                        ),
                       ),
                     ),
-                  ),
                   const Spacer(),
                   if (doneCount > 0)
                     TextButton(
@@ -337,7 +340,10 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             value: refDue == null ? '-' : monthDayWeek(refDue),
           ),
           const SizedBox(height: 14),
-          DsButton('저장', key: const Key('regmed-save'), height: 52, expand: true, onPressed: _saving ? null : _save),
+          if (canEdit)
+            DsButton('저장', key: const Key('regmed-save'), height: 52, expand: true, onPressed: _saving ? null : _save)
+          else
+            DsButton('닫기', key: const Key('regmed-close'), height: 52, expand: true, onPressed: () => Navigator.pop(context)),
         ]),
       ),
     );
@@ -348,7 +354,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
   static const double _doneW = 54;
 
   /// 약 한 줄: 별(중요) · 약품명 · 투약일수 · 남은 날 · 완료. 처방전에서 온 약도 직접 추가한 약도 같은 모양.
-  Widget _line(RegItem x, DateTime today) {
+  /// [canEdit] 가 false 면 같은 자리에 보여 주기만 한다 (칸은 읽기 전용, 별은 눌리지 않고, 완료는 없다).
+  Widget _line(RegItem x, DateTime today, bool canEdit) {
     final name = _names.putIfAbsent(x.id, () => TextEditingController(text: x.name));
     final days = _days.putIfAbsent(x.id, () => TextEditingController(text: x.days == 0 ? '' : '${x.days}'));
     final left = x.leftOn(today);
@@ -364,7 +371,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: ValueKey('regmed-star-${x.id}'),
-              onTap: () => setState(() => _p(x.id).important = !x.important),
+              onTap: canEdit ? () => setState(() => _p(x.id).important = !x.important) : null,
               child: SizedBox(
                 width: 36,
                 height: 44,
@@ -381,13 +388,14 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             controller: name,
             focusNode: _focus[x.id],
             maxLength: 80,
+            readOnly: !canEdit,
             style: mcText(14, height: 1.3),
             onChanged: (v) => setState(() => _p(x.id).name = v),
-            decoration: const InputDecoration(
-              hintText: '약품명 (안 써도 돼요)',
+            decoration: InputDecoration(
+              hintText: canEdit ? '약품명 (안 써도 돼요)' : '이름 없는 약',
               counterText: '',
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             ),
           ),
         ),
@@ -398,6 +406,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             key: ValueKey('regmed-days-${x.id}'),
             controller: days,
             textAlign: TextAlign.center,
+            readOnly: !canEdit,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
             style: mcText(14, weight: FontWeight.w700, height: 1.3),
@@ -422,16 +431,18 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         ),
         const SizedBox(width: 8),
         PcRegTag(
-          x.days == 0 ? '일수 입력' : leftWords(left),
+          x.days == 0 ? (canEdit ? '일수 입력' : '일수 없음') : leftWords(left),
           key: ValueKey('regmed-left-${x.id}'),
           tone: x.days == 0 ? RegTone.gray : toneOf(left),
           width: _leftW,
         ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: _doneW,
-          child: McGrayButton(key: ValueKey('regmed-done-${x.id}'), label: '완료', onTap: () => _done(x)),
-        ),
+        if (canEdit) ...[
+          const SizedBox(width: 8),
+          SizedBox(
+            width: _doneW,
+            child: McGrayButton(key: ValueKey('regmed-done-${x.id}'), label: '완료', onTap: () => _done(x)),
+          ),
+        ],
       ]),
     );
   }

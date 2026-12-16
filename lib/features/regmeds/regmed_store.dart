@@ -370,7 +370,7 @@ class RegMedApi {
     var version = 0;
     Map<String, Object?>? data;
     return RegMedApi(
-      load: () async => {'version': version, 'data': data, 'ai': false},
+      load: () async => {'version': version, 'data': data, 'ai': false, 'canEdit': true},
       save: (v, d, _) async {
         if (v != version) throw const RegMedError('다른 창에서 먼저 저장했어요. 새로고침한 뒤 다시 해 주세요.', conflict: true);
         data = d;
@@ -423,6 +423,9 @@ class RegMedStore extends ChangeNotifier {
   /// 서버가 처방전을 읽을 수 있다 (열쇠가 있다).
   bool ai = false;
 
+  /// 고칠 수 있다 (간호 선생님 · 관리자). 아니면 보기만 한다: 서버가 알려 준다.
+  bool canEdit = true;
+
   List<RegItem> get items => _items;
   List<RegDoc> get docs => _docs;
   Map<String, RegPlan> get plans => _plans;
@@ -453,6 +456,7 @@ class RegMedStore extends ChangeNotifier {
   void _apply(Map<String, dynamic> got) {
     _version = got['version'] as int? ?? 0;
     ai = got['ai'] == true;
+    canEdit = got['canEdit'] != false;
     final data = got['data'];
     if (data is Map) {
       _items = [for (final x in (data['items'] as List? ?? const [])) RegItem.fromJson((x as Map).cast())];

@@ -165,7 +165,7 @@ docker compose -f compose.yaml -f compose.server.yaml exec postgres psql -U post
   -c "select at, login, ip, action, detail from byeoljari_new2.access_log order by id desc limit 50"
 ```
 
-**정기약 · 처방전 읽기** — 처방전 사진은 서버가 Claude(`claude-haiku-5-5`)에게 보내 환자 이름 · 생년월일 6자리 · 교부일 · 약품명 · 총 투약일수만 읽어 와요. 열쇠는 서버의 `.env`(`ANTHROPIC_API_KEY`)에만 두고, 앱이나 저장소에는 넣지 않아요. 한 장에 1원 안쪽이고, 한 사람이 한 시간에 40장까지만 올릴 수 있어요. 올린 사진은 서버 DB의 `photo` 표에, 약 · 처방전 · 예약은 `regmed` 표에 남아요 (백업에 같이 들어가요). 처방전을 올리거나 약을 완료 · 돌려보낸 것은 접속 기록에 `regmed.read` · `regmed.save` 로 남아요.
+**정기약 · 처방전 읽기** — 올리고 고치는 것은 간호 선생님과 관리자(사무 직종)만 하고, 다른 선생님은 내 담당 별님의 정기약을 보기만 해요 (서버에서도 막아요). 복약 가이드도 같은 사람만 고쳐요. 처방전 사진은 서버가 Claude(`claude-haiku-5-5`)에게 보내 환자 이름 · 생년월일 6자리 · 교부일 · 약품명 · 총 투약일수만 읽어 와요. 열쇠는 서버의 `.env`(`ANTHROPIC_API_KEY`)에만 두고, 앱이나 저장소에는 넣지 않아요. 한 장에 1원 안쪽이고, 한 사람이 한 시간에 40장까지만 올릴 수 있어요. 올린 사진은 서버 DB의 `photo` 표에, 약 · 처방전 · 예약은 `regmed` 표에 남아요 (백업에 같이 들어가요). 처방전을 올리거나 약을 완료 · 돌려보낸 것은 접속 기록에 `regmed.read` · `regmed.save` 로 남아요.
 
 **실제 자료를 넣기 전에**
 - 처방전에는 이름 · 주민등록번호 · 병명이 있어요. 실제 처방전을 올리면 사진이 나라 밖의 AI 서버로 나가요. 기관이 허용하는지 먼저 정해요.

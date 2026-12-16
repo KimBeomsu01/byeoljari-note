@@ -1,11 +1,13 @@
-// 인수인계 맨 위, 복약 가이드 아래의 [정기약] 블록 (간호 선생님에게만 보인다).
+// 인수인계 맨 위, 복약 가이드 아래의 [정기약] 블록 (모든 선생님에게 보인다).
 // 2주 안에 약이 떨어지는 별님 수와 가까운 두 명을 보여 주고, 누르면 정기약 목록이 열린다.
+// 보기만 하는 선생님(간호 선생님 · 관리자가 아닌)에게는 내 담당 별님만 센다.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ds.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
+import 'm_regmed_common.dart';
 import 'm_regmed_screen.dart';
 import 'regmed_store.dart';
 
@@ -32,7 +34,8 @@ class _RegMedTileState extends ConsumerState<RegMedTile> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
     final store = ref.watch(regMedStoreProvider);
-    final urgent = store.rows(repo.residents.map((r) => r.id)).where((r) => r.urgent).toList();
+    final me = ref.watch(currentUserProvider);
+    final urgent = store.rows(regMedResidentIds(repo, store, me)).where((r) => r.urgent).toList();
 
     final String preview;
     if (!store.loaded) {

@@ -624,10 +624,10 @@ class InMemoryRepository extends ChangeNotifier {
 
   // ── 복약 가이드 (간호 선생님만 고친다)
   MedGuide? get medGuide => _medGuide;
-  /// 고칠 수 있는 사람: 간호 선생님 · 관리자 (관리자 페이지 권한이 있는 회원 포함).
+  /// 고칠 수 있는 사람: 간호 선생님 · 관리자(사무 직종). 다른 선생님은 보기만 한다 (정기약도 같은 사람이 고친다).
   bool canEditMedGuide(String staffId) {
     final role = _staff.where((s) => s.id == staffId).firstOrNull?.role;
-    return role == Role.nurse || role == Role.office || (memberAdmin && staffId == memberId);
+    return role == Role.nurse || role == Role.office;
   }
 
   List<MedGuideBlock> get medGuideBlocks => _medGuide?.blocks ?? const [];

@@ -2,6 +2,8 @@
 // - 약 줄: 별(중요) · 약품명 · 투약일수 · 남은 날 · [완료]. 고치는 화면이 따로 없다.
 // - [완료]는 묻지 않고 바로 저장한다. "완료한 약 N개 보기"에서 돌려보낼 수 있다.
 // - 아래 "다음 예약": 날짜 + 병원 이름(안 써도 된다).
+// - 보기만 하는 선생님(간호 선생님 · 관리자가 아닌): 같은 자리에 같은 모양으로 보이지만 고칠 수 없다.
+//   [완료] · [+ 약 추가하기] · [저장] · "돌려보내기"가 없고, 다음 예약은 글로만 보인다.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,7 +74,7 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
     _fill();
     _hospital.addListener(_changed);
     _planHospital.addListener(_changed);
-    if (widget.addLine) _addLine();
+    if (widget.addLine && _store.canEdit) _addLine();
   }
 
   @override
@@ -233,6 +235,7 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
       builder: (_) => _DoneSheet(
         residentId: _rid,
         residentName: _residentName,
+        canEdit: _store.canEdit,
         onRestored: (id) {
           // 돌려보낸 약을 목록 맨 아래에 다시 넣는다.
           final x = _saved(id);
@@ -348,7 +351,10 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
     final groups = _groups;
     final doneCount = store.doneOf(_rid).length;
     final photoUrl = store.latestDocOf(_rid)?.photoUrl;
-    final dirty = _dirty;
+    // 보기만 하는 선생님: 고치는 단추가 없고 칸에 적을 수 없다. 나갈 때 묻지도 않는다.
+    final readOnly = !store.canEdit;
+    final dirty = !readOnly && _dirty;
+    final plan = store.plans[_rid];
 
     // 아래 파란 상자: 중요한 약이 있으면 그 가운데 가장 가까운 날, 없으면 가장 늦은 날.
     final current = [for (final l in _lines) l.current]..sort((a, b) => a.dueOn.compareTo(b.dueOn));
@@ -410,14 +416,16 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
         body: Column(children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              // [저장] 단추가 없으면 목록이 화면 맨 아래까지 온다.
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + (readOnly ? MediaQuery.paddingOf(context).bottom : 0)),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 DsCard(
                   shadow: Ds.shadowCard,
                   padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (_docs.isNotEmpty) ...[
+                    // 보기만 할 때 병원 이름이 없으면 빈 칸을 보여 주지 않는다.
+                    if (_docs.isNotEmpty && !(readOnly && _hospital.text.trim().isEmpty)) ...[
                       Row(children: [
                         const Text('병원', style: TextStyle(fontSize: T.label, height: 1.5, fontWeight: FontWeight.w700, color: Ds.gray800)),
                         const SizedBox(width: 10),
@@ -425,6 +433,9 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                           child: TextField(
                             key: const Key('regmed-hospital'),
                             controller: _hospital,
+                            readOnly: readOnly,
+                            canRequestFocus: !readOnly,
+                            enableInteractiveSelection: !readOnly,
                             textInputAction: TextInputAction.done,
                             style: const TextStyle(fontSize: T.bodyMd, color: Ds.gray900),
                             decoration: const InputDecoration(
@@ -440,7 +451,7 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                     for (final (i, g) in groups.indexed) ...[
                       if (i > 0) const Padding(padding: EdgeInsets.only(top: 8, bottom: 14), child: Divider(height: 1, thickness: 1, color: Ds.gray100)),
                       Row(children: [
-                        _DateButton(key: Key('regmed-group-date-${g.key}'), text: dotDate(g.date), onTap: () => _changeGroupDate(g)),
+                        _DateButton(key: Key('regmed-group-date-${g.key}'), text: dotDate(g.date), onTap: readOnly ? null : () => _changeGroupDate(g)),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(g.label,
@@ -456,13 +467,17 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                             key: ValueKey('regmed-line-${l.item.id}'),
                             line: l,
                             today: today,
-                            onStar: () => setState(() => l.item = l.item.copyWith(important: !l.item.important)),
-                            onDone: () => _done(l),
+                            onStar: readOnly ? null : () => setState(() => l.item = l.item.copyWith(important: !l.item.important)),
+                            onDone: readOnly ? null : () => _done(l),
                           ),
                         ),
                     ],
-                    SizedBox(height: groups.isEmpty ? 0 : 16),
-                    _AddButton(key: const Key('regmed-add'), onTap: _addLine),
+                    if (readOnly)
+                      SizedBox(height: groups.isEmpty ? 0 : 6)
+                    else ...[
+                      SizedBox(height: groups.isEmpty ? 0 : 16),
+                      _AddButton(key: const Key('regmed-add'), onTap: _addLine),
+                    ],
                     if (doneCount > 0)
                       Align(
                         alignment: Alignment.centerLeft,
@@ -491,6 +506,21 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const Text('다음 예약', style: TextStyle(fontSize: T.bodyLg, height: 1.5, fontWeight: FontWeight.w700, color: Ds.gray900)),
                     const SizedBox(height: 14),
+                    // 보기만 할 때: 잡혀 있는 예약을 글로만 보여 준다.
+                    if (readOnly && plan == null)
+                      const Text('예약이 없어요',
+                          key: Key('regmed-plan-none'), style: TextStyle(fontSize: T.body, height: 1.5, color: Ds.gray500))
+                    else if (readOnly) ...[
+                      Text(monthDayWeek(parseYmd(plan!.date)),
+                          key: const Key('regmed-plan-text'),
+                          style: const TextStyle(fontSize: T.bodyMd, height: 1.4, fontWeight: FontWeight.w700, color: Ds.gray900, fontFeatures: tabular)),
+                      if (plan.hospital.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(plan.hospital,
+                            key: const Key('regmed-plan-text-hospital'),
+                            style: const TextStyle(fontSize: T.body, height: 1.5, color: Ds.gray700)),
+                      ],
+                    ] else ...[
                     // 글자가 커서 한 줄에 안 들어가면 단추가 아래로 내려간다.
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -530,11 +560,13 @@ class _RegMedDetailScreenState extends ConsumerState<RegMedDetailScreen> {
                           child: const Text('예약 지우기'),
                         ),
                       ),
+                    ],
                   ]),
                 ),
               ],
             ),
           ),
+          if (!readOnly)
           Padding(
             padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + MediaQuery.paddingOf(context).bottom),
             child: DsButton(_saving ? '저장하는 중…' : '저장',
@@ -560,14 +592,16 @@ class _Group {
 class _DateButton extends StatelessWidget {
   const _DateButton({super.key, required this.text, required this.onTap, this.icon, this.height = 30, this.filled = false});
   final String text;
-  final VoidCallback onTap;
+
+  /// null 이면 눌리지 않는다 (보기만 할 때).
+  final VoidCallback? onTap;
   final IconData? icon;
   final double height;
   final bool filled;
 
   @override
   Widget build(BuildContext context) => Semantics(
-        button: true,
+        button: onTap != null,
         child: Material(
           color: filled ? Ds.gray100 : Ds.surface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(filled ? 12 : 10), side: const BorderSide(color: Ds.gray200)),
@@ -629,11 +663,14 @@ class _LineRow extends StatelessWidget {
   const _LineRow({super.key, required this.line, required this.today, required this.onStar, required this.onDone});
   final _Line line;
   final DateTime today;
-  final VoidCallback onStar;
-  final VoidCallback onDone;
+
+  /// 둘 다 null 이면 보기만 하는 줄: 별이 눌리지 않고, 칸에 적을 수 없고, [완료]가 없다.
+  final VoidCallback? onStar;
+  final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context) {
+    final readOnly = onStar == null;
     final id = line.item.id;
     final on = line.item.important;
     final cur = line.current;
@@ -642,7 +679,7 @@ class _LineRow extends StatelessWidget {
 
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Semantics(
-        button: true,
+        button: !readOnly,
         toggled: on,
         label: '중요한 약',
         excludeSemantics: true,
@@ -668,11 +705,14 @@ class _LineRow extends StatelessWidget {
             key: Key('regmed-name-$id'),
             controller: line.name,
             focusNode: line.nameFocus,
+            readOnly: readOnly,
+            canRequestFocus: !readOnly,
+            enableInteractiveSelection: !readOnly,
             textInputAction: TextInputAction.next,
             onSubmitted: (_) => line.daysFocus.requestFocus(),
             style: const TextStyle(fontSize: T.bodyMd, color: Ds.gray900),
-            decoration: const InputDecoration(
-              hintText: '약품명 (안 써도 돼요)',
+            decoration: InputDecoration(
+              hintText: readOnly ? null : '약품명 (안 써도 돼요)',
               isDense: true,
               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             ),
@@ -682,7 +722,7 @@ class _LineRow extends StatelessWidget {
             // 투약일수: 숫자만 적는다. "일"은 옆에 붙어 있다. 어디를 눌러도 숫자 칸에 커서가 간다.
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: line.daysFocus.requestFocus,
+              onTap: readOnly ? null : line.daysFocus.requestFocus,
               child: Container(
                 width: 64.0 + 12 * step,
                 constraints: const BoxConstraints(minHeight: 36),
@@ -698,6 +738,9 @@ class _LineRow extends StatelessWidget {
                       key: Key('regmed-days-$id'),
                       controller: line.days,
                       focusNode: line.daysFocus,
+                      readOnly: readOnly,
+                      canRequestFocus: !readOnly,
+                      enableInteractiveSelection: !readOnly,
                       keyboardType: TextInputType.number,
                       textInputAction: TextInputAction.done,
                       textAlign: TextAlign.right,
@@ -726,14 +769,15 @@ class _LineRow extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: cur.days == 0
-                    ? RegLeftPill('일수 입력', key: Key('regmed-tag-$id'), tone: RegTone.gray, fontSize: T.caption)
+                    ? RegLeftPill(readOnly ? '일수 없음' : '일수 입력', key: Key('regmed-tag-$id'), tone: RegTone.gray, fontSize: T.caption)
                     : RegLeftPill(leftWords(left), key: Key('regmed-tag-$id'), tone: toneOf(left), fontSize: T.caption),
               ),
             ),
           ]),
         ]),
       ),
-      const SizedBox(width: 6),
+      if (onDone != null) const SizedBox(width: 6),
+      if (onDone != null)
       Material(
         color: Ds.gray100,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Ds.gray200)),
@@ -769,9 +813,12 @@ class _MaxDays extends TextInputFormatter {
 
 /// "완료한 약 N개": 돌려보내면 다시 목록에 나온다.
 class _DoneSheet extends ConsumerWidget {
-  const _DoneSheet({required this.residentId, required this.residentName, required this.onRestored});
+  const _DoneSheet({required this.residentId, required this.residentName, required this.canEdit, required this.onRestored});
   final String residentId;
   final String residentName;
+
+  /// false 면 보기만 한다 ("돌려보내기"가 없다).
+  final bool canEdit;
   final ValueChanged<String> onRestored;
 
   @override
@@ -812,8 +859,9 @@ class _DoneSheet extends ConsumerWidget {
                         Text(where(x), style: const TextStyle(fontSize: T.caption, height: 1.4, color: Ds.gray700)),
                       ]),
                     ),
-                    const SizedBox(width: 10),
+                    if (canEdit) const SizedBox(width: 10),
                     // 단추 글자는 한 단계까지만 커진다 (약 이름 자리를 남긴다).
+                    if (canEdit)
                     FontCap(
                       maxStep: 1,
                       child: Material(

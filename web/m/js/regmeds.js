@@ -180,6 +180,8 @@ export class RegStore {
     this.loadError = null;
     /// 서버가 처방전을 읽을 수 있다 (열쇠가 있다)
     this.ai = false;
+    // 고칠 수 있다 (간호 선생님 · 관리자). 아니면 보기만 한다: 서버가 알려 준다
+    this.canEdit = true;
   }
 
   get items() { return this.data.items; }
@@ -215,6 +217,7 @@ export class RegStore {
   _apply(got) {
     this.version = Number(got?.version) || 0;
     this.ai = got?.ai === true;
+    this.canEdit = got?.canEdit !== false;
     const d = got?.data;
     // 모르는 칸은 건드리지 않고 그대로 둔다 (Flutter 앱 · 관리자 페이지와 같은 자료)
     this.data = d && typeof d === 'object'

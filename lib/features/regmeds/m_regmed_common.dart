@@ -2,13 +2,20 @@
 import 'package:flutter/material.dart';
 
 import '../../core/ds.dart';
-import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../core/theme.dart';
 import 'regmed_store.dart';
 
-/// 휴대폰에서는 간호 선생님에게만 정기약이 보인다.
-bool regMedVisibleTo(InMemoryRepository repo, String userId) => repo.staff(userId).role == Role.nurse;
+/// 휴대폰의 정기약은 모든 선생님에게 보인다.
+/// 고칠 수 있는 사람(간호 선생님 · 관리자)은 서버가 정한다 ([RegMedStore.canEdit]). 다른 선생님은 내 담당 별님 것을 보기만 한다.
+bool regMedVisibleTo(InMemoryRepository repo, String userId) => true;
+
+/// 정기약에 보이는 별님: 고칠 수 있으면 모든 별님, 보기만 하면 내 담당 반의 별님.
+Iterable<String> regMedResidentIds(InMemoryRepository repo, RegMedStore store, String userId) {
+  if (store.canEdit) return repo.residents.map((r) => r.id);
+  final mine = repo.myClasses(userId);
+  return [for (final r in repo.residents) if (mine.contains(r.classId)) r.id];
+}
 
 /// 남은 날 색 (앱의 빨강 · 주황 · 회색 꼬리표 색 그대로).
 (Color, Color) regToneColors(RegTone tone) => DsTag.colors(switch (tone) {

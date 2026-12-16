@@ -1,5 +1,6 @@
 // 정기약 목록 (휴대폰): [처방전 올리기] + "2주 안에 떨어져요" · "여유 있어요" 두 묶음.
 // 별님마다 한 줄: 이름 · (예약) · 기준 날짜 · 남은 날. 누르면 그 별님의 정기약 화면이 열린다.
+// 보기만 하는 선생님(간호 선생님 · 관리자가 아닌)에게는 [처방전 올리기]가 없고 내 담당 별님만 나온다.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,7 +40,9 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
     final store = ref.watch(regMedStoreProvider);
-    final rows = store.rows(repo.residents.map((r) => r.id));
+    // 보기만 하는 선생님: [처방전 올리기]가 없고, 내 담당 별님만 나온다.
+    final canEdit = store.canEdit;
+    final rows = store.rows(regMedResidentIds(repo, store, ref.watch(currentUserProvider)));
     final urgent = [for (final r in rows) if (r.urgent) r];
     final rest = [for (final r in rows) if (!r.urgent) r];
 
@@ -49,13 +52,14 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
       body: ListView(
         padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + MediaQuery.paddingOf(context).bottom),
         children: [
-          DsButton('처방전 올리기',
-              key: const Key('regmed-upload'),
-              icon: Icons.photo_camera_outlined,
-              kind: DsButtonKind.tonal,
-              height: 52,
-              expand: true,
-              onPressed: store.loaded ? () => startRegMedUpload(context, ref) : null),
+          if (canEdit)
+            DsButton('처방전 올리기',
+                key: const Key('regmed-upload'),
+                icon: Icons.photo_camera_outlined,
+                kind: DsButtonKind.tonal,
+                height: 52,
+                expand: true,
+                onPressed: store.loaded ? () => startRegMedUpload(context, ref) : null),
           if (!store.loaded) ...[
             const SizedBox(height: 24),
             if (store.loadError == null)
@@ -70,9 +74,10 @@ class _RegMedListScreenState extends ConsumerState<RegMedListScreen> {
               ),
           ] else if (rows.isEmpty) ...[
             const SizedBox(height: 24),
-            const DsCard(
-              child: Text('아직 정기약이 없어요.\n위 [처방전 올리기]로 처방전을 올려 주세요.',
-                  style: TextStyle(fontSize: T.body, height: 1.6, color: Ds.gray500)),
+            DsCard(
+              child: Text(canEdit ? '아직 정기약이 없어요.\n위 [처방전 올리기]로 처방전을 올려 주세요.' : '담당 별님의 정기약이 아직 없어요.',
+                  key: const Key('regmed-empty'),
+                  style: const TextStyle(fontSize: T.body, height: 1.6, color: Ds.gray500)),
             ),
           ] else ...[
             _GroupTitle(key: const Key('regmed-group-urgent'), dot: Ds.red500, text: '2주 안에 떨어져요 ${urgent.length}명'),

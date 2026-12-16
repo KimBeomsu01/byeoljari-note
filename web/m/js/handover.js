@@ -76,7 +76,7 @@ export function renderHandover() {
       ${g ? `<div class="m">${esc(displayName(repo.staff(g.updatedBy)))} · ${esc(relTime(ms(g.updatedAt), now))} 고침</div>` : ''}</div>
       ${icon('chevron_right_rounded', 24)}</div>`,
   }];
-  // 정기약 블록: 간호 선생님에게만 (다른 사람에게는 null 이라 예전 그대로)
+  // 정기약 블록: 선생님 누구에게나 (간호 선생님 · 관리자가 아니면 내 담당 별님만, 보기만)
   const reg = regmedTile();
   if (reg) items.push(reg);
   for (const e of todos) items.push({ key: 'todo-' + e.id, html: todoRow(e, now) });

@@ -398,7 +398,7 @@ export class Repo {
   }
   canEditMedGuide(staffId) {
     const role = this.state.roster.staff.find((s) => s.id === staffId)?.role;
-    return role === 'nurse' || role === 'office' || (this.memberAdmin && staffId === this.me);
+    return role === 'nurse' || role === 'office';
   }
 
   // ── 이 별님 기록 건수 (프로필 "총 n건")

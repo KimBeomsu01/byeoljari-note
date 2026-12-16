@@ -386,7 +386,7 @@ Future<void> handle(
         return;
       }
       if (path.startsWith('/api/regmeds')) {
-        await handleRegMeds(req, db, me: me.id, admin: me.admin);
+        await handleRegMeds(req, db, me: me.id, practice: false);
         return;
       }
       if (path == '/api/state' && req.method == 'GET') {
@@ -450,7 +450,7 @@ Future<void> handle(
     }
     // 테스트 계정 (APP_ACCOUNTS): 연습용이라 누구나 정기약을 쓴다.
     if (path.startsWith('/api/regmeds')) {
-      await handleRegMeds(req, db, me: session.login, admin: true);
+      await handleRegMeds(req, db, me: session.login, practice: true);
       return;
     }
     if (path == '/api/state' && req.method == 'GET') {
